@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CMT DispatchPro</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ['"Helvetica Neue"', 'Helvetica', 'Arial', 'sans-serif'],
+            },
+            colors: {
+              brand: {
+                orange: '#FF6129', // Main brand color
+                red: '#FC3B00',    // Darker accent
+                light: '#FF7145',  // Lighter accent
+                dark: '#000000',   // Background
+                card: '#121212',   // Card background
+                border: '#27272A', // Border color
+                glass: 'rgba(255, 255, 255, 0.05)',
+              }
+            },
+            backgroundImage: {
+               'glow-gradient': 'radial-gradient(circle at 0% 0%, rgba(255, 97, 41, 0.15) 0%, rgba(0, 0, 0, 0) 50%)',
+            }
+          }
+        }
+      }
+    </script>
+    <style>
+      body {
+        font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+        background-color: #000000;
+        color: #ffffff;
+      }
+      /* Custom scrollbar for dark mode */
+      ::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+      }
+      ::-webkit-scrollbar-track {
+        background: transparent; 
+      }
+      ::-webkit-scrollbar-thumb {
+        background: #333; 
+        border-radius: 10px;
+      }
+      ::-webkit-scrollbar-thumb:hover {
+        background: #555; 
+      }
+      
+      .glass-card {
+        background: rgba(20, 20, 20, 0.7);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+      }
+      
+      .glass-card-hover:hover {
+        border-color: rgba(255, 97, 41, 0.3);
+        background: rgba(30, 30, 30, 0.8);
+      }
+
+      .btn-primary {
+        background: linear-gradient(135deg, #FF6129 0%, #FC3B00 100%);
+        color: white;
+        transition: all 0.2s ease;
+      }
+      .btn-primary:hover {
+        box-shadow: 0 0 15px rgba(255, 97, 41, 0.4);
+        transform: translateY(-1px);
+      }
+    </style>
+  <script type="importmap">
+{
+  "imports": {
+    "react": "https://aistudiocdn.com/react@^19.2.0",
+    "react-dom/": "https://aistudiocdn.com/react-dom@^19.2.0/",
+    "react/": "https://aistudiocdn.com/react@^19.2.0/",
+    "lucide-react": "https://aistudiocdn.com/lucide-react@^0.554.0",
+    "react-router-dom": "https://aistudiocdn.com/react-router-dom@^7.9.6"
+  }
+}
+</script>
+</head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
