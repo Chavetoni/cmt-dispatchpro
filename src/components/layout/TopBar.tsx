@@ -1,42 +1,50 @@
-import React from 'react';
-import { Search, Bell, Sun } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Search, Sun, Moon } from 'lucide-react';
 import { GoogleLoginButton } from '@/components/google-auth';
+import { useCommandPalette } from '@/contexts/CommandPaletteContext';
+import { useTheme } from '@/contexts/ThemeContext';
 
 const TopBar = () => {
+  const { openPalette } = useCommandPalette();
+  const { theme, toggleTheme } = useTheme();
+  const [isMac, setIsMac] = useState(false);
+
+  // Detect Mac vs Windows for keyboard hint
+  useEffect(() => {
+    setIsMac(navigator.platform.toUpperCase().indexOf('MAC') >= 0);
+  }, []);
+
   return (
-    <div className="h-20 border-b border-white/10 bg-black/20 backdrop-blur-md flex items-center justify-between px-8 sticky top-0 z-10">
-      <div className="flex items-center gap-3 text-white font-bold text-xl tracking-tight">
-        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-brand-orange to-brand-red flex items-center justify-center shadow-lg shadow-brand-orange/20">
-            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3v18h18"/><path d="M18.7 8l-5.1 5.2-2.8-2.7L7 14.3"/></svg>
-        </div>
-        <span className="bg-clip-text text-transparent bg-gradient-to-r from-white to-zinc-400">DispatchPro</span>
+    <div className="h-20 border-b dark:border-white/10 border-slate-200 dark:bg-black/20 bg-white/60 backdrop-blur-md flex items-center justify-between px-8 sticky top-0 z-10">
+      {/* Search Bar */}
+      <div className="flex-1 max-w-xl">
+        <button
+          onClick={openPalette}
+          className="relative group w-full text-left"
+        >
+          <Search className="absolute left-4 top-1/2 -translate-y-1/2 dark:text-zinc-500 text-slate-400 group-hover:text-brand-orange transition-colors" size={18} />
+          <div className="w-full dark:bg-white/5 bg-slate-100 border dark:border-white/10 border-slate-200 dark:text-zinc-600 text-slate-500 rounded-full pl-12 pr-20 py-3 text-sm hover:border-brand-orange/30 dark:hover:bg-white/10 hover:bg-slate-50 transition-all cursor-pointer">
+            Search projects, technicians...
+          </div>
+          <kbd className="absolute right-4 top-1/2 -translate-y-1/2 px-2 py-1 rounded-md dark:bg-white/10 bg-slate-200 dark:text-zinc-500 text-slate-500 text-[10px] font-mono border dark:border-white/10 border-slate-300 group-hover:border-brand-orange/30 dark:group-hover:text-zinc-400 group-hover:text-slate-600 transition-colors">
+            {isMac ? '⌘K' : 'Ctrl+K'}
+          </kbd>
+        </button>
       </div>
 
-      <div className="flex-1 max-w-xl mx-12">
-        <div className="relative group">
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500 group-focus-within:text-brand-orange transition-colors" size={18} />
-          <input
-            type="text"
-            placeholder="Search projects, reports, technicians..."
-            className="w-full bg-white/5 border border-white/10 text-zinc-200 rounded-full pl-12 pr-4 py-3 text-sm focus:outline-none focus:border-brand-orange/50 focus:bg-white/10 transition-all placeholder:text-zinc-600"
-          />
-        </div>
-      </div>
+      {/* Right side controls */}
+      <div className="flex items-center gap-3">
+        {/* Theme Toggle */}
+        <button
+          onClick={toggleTheme}
+          className="p-2.5 rounded-full dark:bg-white/5 bg-slate-100 dark:hover:bg-white/10 hover:bg-slate-200 border dark:border-white/10 border-slate-200 dark:text-zinc-400 text-slate-600 hover:text-brand-orange transition-all"
+          title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+        >
+          {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+        </button>
 
-      <div className="flex items-center gap-4">
         {/* Google Calendar Connection */}
         <GoogleLoginButton compact />
-
-        {/* Divider */}
-        <div className="h-6 w-px bg-white/10" />
-
-        <button className="p-2.5 text-zinc-400 hover:text-white hover:bg-white/10 rounded-full transition-colors relative border border-transparent hover:border-white/10">
-          <Bell size={20} />
-          <span className="absolute top-2 right-2.5 w-2 h-2 bg-brand-orange rounded-full shadow-[0_0_8px_rgba(255,97,41,0.8)]"></span>
-        </button>
-        <button className="p-2.5 text-zinc-400 hover:text-white hover:bg-white/10 rounded-full transition-colors border border-transparent hover:border-white/10">
-          <Sun size={20} />
-        </button>
       </div>
     </div>
   );

@@ -6,6 +6,14 @@
  */
 
 /**
+ * Event status for tracking project/job lifecycle
+ * - pending: Event is scheduled but not started
+ * - active: Event is currently in progress
+ * - completed: Event has been completed (technician is freed up)
+ */
+export type EventStatus = 'pending' | 'active' | 'completed';
+
+/**
  * Represents a Google Calendar event from the API
  */
 export interface GoogleCalendarEvent {
@@ -14,23 +22,29 @@ export interface GoogleCalendarEvent {
   description?: string;
   location?: string;
   start: {
-    dateTime: string;
+    dateTime?: string;
+    date?: string; // All-day events use date instead of dateTime
     timeZone?: string;
   };
   end: {
-    dateTime: string;
+    dateTime?: string;
+    date?: string; // All-day events use date instead of dateTime
     timeZone?: string;
   };
   /**
    * Extended properties allow us to store custom data on the event
-   * We use this to link Google Calendar events to our internal Job objects
+   * We use this to link Google Calendar events to our internal Job/Project objects
    */
   extendedProperties?: {
     private?: {
       jobId?: string;
-      techId?: string;
+      projectId?: string; // For project-based events
+      techId?: string; // Technician ID (legacy, use techName instead)
+      techName?: string; // Technician name (simplified from techId)
       jobType?: string;
-      status?: string;
+      /** Event status: 'pending' | 'active' | 'completed' */
+      status?: EventStatus;
+      client?: string; // Client name
     };
   };
   /**
@@ -65,16 +79,18 @@ export interface GoogleCalendarEventList {
  * Omits read-only fields like id, created, updated
  */
 export interface GoogleCalendarEventInput {
-  summary: string;
+  summary?: string;
   description?: string;
   location?: string;
   start: {
-    dateTime: string;
-    timeZone: string;
+    dateTime?: string;
+    date?: string; // For all-day events
+    timeZone?: string;
   };
   end: {
-    dateTime: string;
-    timeZone: string;
+    dateTime?: string;
+    date?: string; // For all-day events
+    timeZone?: string;
   };
   extendedProperties?: {
     private?: Record<string, string>;

@@ -9,11 +9,10 @@
  * ```
  */
 
-// API client and utilities
 export { GoogleCalendarAPI, GoogleCalendarAPIError, retryWithBackoff } from './api';
 
-// Type definitions
 export type {
+  EventStatus,
   GoogleCalendarEvent,
   GoogleCalendarEventList,
   GoogleCalendarEventInput,
@@ -22,12 +21,11 @@ export type {
   GoogleAPIError,
 } from './types';
 
-// Data mappers
 export {
   jobToGoogleEvent,
   googleEventToJob,
   googleEventToSchedulerEvent,
-  getColorForJobType,
-  isAppCreatedEvent,
-  getTechIdFromEvent,
+  googleEventToProject,
+  projectToGoogleEvent,
+  isProjectEvent,
 } from './mapper';

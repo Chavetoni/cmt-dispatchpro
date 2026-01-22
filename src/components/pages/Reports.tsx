@@ -1,38 +1,7 @@
 import React, { useState } from 'react';
 import { Search, Calendar as CalendarIcon, FileText, CheckCircle2, X, Plus, ChevronLeft, ChevronRight, Download, Eye, MoreHorizontal, Filter } from 'lucide-react';
-import { Report } from '@/types';
-
-const mockReports: Report[] = [
-  { id: 'REP-2024-00123', projectId: 'PRJ-101', projectName: 'Downtown Tower Crane Foundation', type: 'Concrete Compression Test', technicianName: 'John Doe', submittedDate: '2024-07-21', status: 'Approved' },
-  { id: 'REP-2024-00124', projectId: 'PRJ-202', projectName: 'Highway 401 Expansion', type: 'Soil Compaction', technicianName: 'Jane Smith', submittedDate: '2024-07-20', status: 'Pending' },
-  { id: 'REP-2024-00125', projectId: 'PRJ-305', projectName: 'East-Side Medical Center', type: 'Rebar Inspection', technicianName: 'Mike Ross', submittedDate: '2024-07-19', status: 'Rejected' },
-  { id: 'REP-2024-00126', projectId: 'PRJ-101', projectName: 'North Bridge Retrofit', type: 'Asphalt Density', technicianName: 'Sarah Chen', submittedDate: '2024-07-18', status: 'Approved' },
-  { id: 'REP-2024-00127', projectId: 'PRJ-404', projectName: 'Metro Line Extension', type: 'Concrete Strength', technicianName: 'John Doe', submittedDate: '2024-07-17', status: 'Pending' },
-  { id: 'REP-2024-00128', projectId: 'PRJ-505', projectName: 'Ocean View Condos', type: 'Fireproofing Thickness', technicianName: 'Mike Ross', submittedDate: '2024-07-16', status: 'Approved' },
-  { id: 'REP-2024-00129', projectId: 'PRJ-606', projectName: 'Westfield Mall Parking', type: 'Concrete Slump', technicianName: 'David Green', submittedDate: '2024-07-15', status: 'Approved' },
-  { id: 'REP-2024-00130', projectId: 'PRJ-707', projectName: 'City Library Renovation', type: 'Bolt Torque', technicianName: 'Emily White', submittedDate: '2024-07-15', status: 'Pending' },
-];
-
-const StatusBadge = ({ status }: { status: string }) => {
-  const styles: Record<string, string> = {
-    'Approved': 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
-    'Pending': 'bg-amber-500/10 text-amber-400 border-amber-500/20',
-    'Rejected': 'bg-rose-500/10 text-rose-400 border-rose-500/20',
-  };
-
-  const dotColor: Record<string, string> = {
-    'Approved': 'bg-emerald-400',
-    'Pending': 'bg-amber-400',
-    'Rejected': 'bg-rose-400',
-  };
-
-  return (
-    <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${styles[status]}`}>
-      <span className={`w-1.5 h-1.5 rounded-full ${dotColor[status]} shadow-[0_0_6px_currentColor]`}></span>
-      {status}
-    </div>
-  );
-};
+import { mockReports } from '@/data/mockReports';
+import StatusBadge, { type StatusVariant } from '@/components/ui/StatusBadge';
 
 const Reports = () => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -170,7 +139,7 @@ const Reports = () => {
                           <span className="text-sm text-zinc-400 font-medium">{report.submittedDate}</span>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
-                          <StatusBadge status={report.status} />
+                          <StatusBadge status={report.status as StatusVariant} showDot />
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-right">
                           <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">

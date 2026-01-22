@@ -68,9 +68,7 @@ function loadStoredAuth(): GoogleAuthState {
         return parsed;
       }
     }
-  } catch {
-    // Ignore parse errors
-  }
+  } catch { /* Parse errors indicate invalid stored data */ }
 
   return {
     accessToken: null,
@@ -86,9 +84,7 @@ function loadStoredAuth(): GoogleAuthState {
 function saveStoredAuth(state: GoogleAuthState): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // Ignore storage errors
-  }
+  } catch { /* Storage quota exceeded or unavailable */ }
 }
 
 /**
@@ -97,9 +93,7 @@ function saveStoredAuth(state: GoogleAuthState): void {
 function clearStoredAuth(): void {
   try {
     localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // Ignore storage errors
-  }
+  } catch { /* Storage unavailable */ }
 }
 
 /**
@@ -110,19 +104,14 @@ function GoogleAuthProviderInner({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Check for token expiry periodically
   useEffect(() => {
     const checkExpiry = () => {
       if (state.expiresAt && state.expiresAt < Date.now()) {
-        // Token expired, clear auth
         handleLogout();
       }
     };
 
-    // Check immediately
     checkExpiry();
-
-    // Check every minute
     const interval = setInterval(checkExpiry, 60 * 1000);
     return () => clearInterval(interval);
   }, [state.expiresAt]);
@@ -173,14 +162,12 @@ function GoogleAuthProviderInner({ children }: { children: ReactNode }) {
       'https://www.googleapis.com/auth/calendar https://www.googleapis.com/auth/calendar.events',
   });
 
-  // Trigger login
   const login = useCallback(() => {
     setIsLoading(true);
     setError(null);
     googleLogin();
   }, [googleLogin]);
 
-  // Clear error
   const clearError = useCallback(() => {
     setError(null);
   }, []);

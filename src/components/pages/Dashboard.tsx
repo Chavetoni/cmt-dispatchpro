@@ -1,13 +1,20 @@
 import React, { useMemo } from 'react';
-import { MapPin, Clock, Users, ArrowUpRight, RefreshCw, Calendar } from 'lucide-react';
+import { Briefcase, Clock, Users, ArrowUpRight, RefreshCw, Calendar, Building, MapPin, ArrowRight } from 'lucide-react';
 import { useGoogleAuth } from '@/contexts/GoogleAuthContext';
-import { useCalendarSync } from '@/hooks';
-import type { GoogleCalendarEvent } from '@/services/google-calendar';
+import { useProjects } from '@/contexts/ProjectsContext';
+import { useCalendarSync, useTechnicianAssignments } from '@/hooks';
 
-const StatCard = ({ title, value, icon: Icon, trend }: any) => (
+interface StatCardProps {
+  title: string;
+  value: string;
+  icon: React.ComponentType<{ className?: string; size?: number }>;
+  trend?: string;
+}
+
+const StatCard = ({ title, value, icon: Icon, trend }: StatCardProps) => (
   <div className="glass-card p-6 rounded-2xl hover:border-brand-orange/30 transition-all duration-300 group">
     <div className="flex justify-between items-start mb-4">
-      <div className="p-3 bg-white/5 rounded-xl group-hover:bg-brand-orange/10 transition-colors">
+      <div className="p-3 dark:bg-white/5 bg-slate-100 rounded-xl group-hover:bg-brand-orange/10 transition-colors">
         <Icon className="text-brand-orange group-hover:scale-110 transition-transform duration-300" size={24} />
       </div>
       {trend && (
@@ -17,14 +24,21 @@ const StatCard = ({ title, value, icon: Icon, trend }: any) => (
         </span>
       )}
     </div>
-    <h3 className="text-zinc-400 text-sm font-medium mb-1">{title}</h3>
-    <p className="text-4xl font-bold text-white tracking-tight">{value}</p>
+    <h3 className="dark:text-zinc-400 text-slate-500 text-sm font-medium mb-1">{title}</h3>
+    <p className="text-4xl font-bold dark:text-white text-slate-900 tracking-tight">{value}</p>
   </div>
 );
 
-const Dashboard = () => {
+interface DashboardProps {
+  onNavigate?: (page: string) => void;
+}
+
+const Dashboard = ({ onNavigate }: DashboardProps) => {
   // Google Calendar integration
   const { isAuthenticated } = useGoogleAuth();
+
+  // Shared projects state from context
+  const { columns, inProgressProjects, columnCounts } = useProjects();
 
   // Calculate time range for today (mini scheduler shows today's events)
   const timeRange = useMemo(() => {
@@ -50,31 +64,35 @@ const Dashboard = () => {
     autoStart: true,
   });
 
+  // Derive technician status from projects and calendar events
+  const technicianAssignments = useTechnicianAssignments({ columns, events: calendarEvents });
+  const techsOnField = technicianAssignments.filter((t) => t.status === 'Assigned').length;
+
   return (
     <div className="space-y-8">
       <div className="flex items-end justify-between">
         <div>
-           <h2 className="text-3xl font-bold text-white tracking-tight">Dashboard Overview</h2>
-           <p className="text-zinc-500 mt-1">Welcome back, here's what's happening today.</p>
+          <h2 className="text-3xl font-bold dark:text-white text-slate-900 tracking-tight">Dashboard Overview</h2>
+          <p className="dark:text-zinc-500 text-slate-500 mt-1">Welcome back, here's what's happening today.</p>
         </div>
-        <div className="text-sm text-zinc-500 font-medium border border-white/10 rounded-full px-4 py-1.5 bg-white/5">
-           {new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+        <div className="text-sm dark:text-zinc-500 text-slate-500 font-medium border dark:border-white/10 border-slate-200 rounded-full px-4 py-1.5 dark:bg-white/5 bg-white">
+          {new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
         </div>
       </div>
 
       {/* KPI Section */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <StatCard title="Active Projects" value="27" icon={MapPin} trend="+12%" />
-        <StatCard title="Techs on the Field" value="8" icon={Users} />
-        <StatCard title="Reports Pending" value="12" icon={Clock} trend="+4" />
+        <StatCard title="Active Projects" value={(columnCounts.backlog + columnCounts.inprogress).toString()} icon={Briefcase} />
+        <StatCard title="Techs on the Field" value={techsOnField.toString()} icon={Users} />
+        <StatCard title="In Progress" value={columnCounts.inprogress.toString()} icon={Clock} />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Mini Scheduler Preview with Google Calendar Integration */}
+        {/* Today's Schedule - Vertical List with Google Calendar Integration */}
         <div className="lg:col-span-2 glass-card p-6 rounded-2xl">
-          <div className="flex justify-between items-center mb-8">
+          <div className="flex justify-between items-center mb-6">
             <div className="flex items-center gap-3">
-              <h3 className="text-lg font-bold text-white">The Scheduler</h3>
+              <h3 className="text-lg font-bold dark:text-white text-slate-900">Today's Schedule</h3>
               {isAuthenticated && (
                 <div className="flex items-center gap-1.5 px-2 py-1 bg-green-500/10 border border-green-500/20 rounded-lg">
                   <div className="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse" />
@@ -87,163 +105,199 @@ const Dashboard = () => {
                 <button
                   onClick={forceSync}
                   disabled={isSyncing}
-                  className="p-1.5 text-zinc-400 hover:text-white hover:bg-white/10 rounded-lg transition-colors disabled:opacity-50"
+                  className="p-1.5 dark:text-zinc-400 text-slate-500 dark:hover:text-white hover:text-slate-900 dark:hover:bg-white/10 hover:bg-slate-100 rounded-lg transition-colors disabled:opacity-50"
                   title="Sync now"
                 >
                   <RefreshCw size={14} className={isSyncing ? 'animate-spin' : ''} />
                 </button>
               )}
-              <span className="text-xs font-medium text-zinc-400 bg-white/5 px-3 py-1 rounded-full border border-white/5">Today</span>
+              <span className="text-xs font-medium dark:text-zinc-400 text-slate-500 dark:bg-white/5 bg-slate-100 px-3 py-1 rounded-full border dark:border-white/5 border-slate-200">Today</span>
             </div>
           </div>
 
-          <div className="space-y-6">
-            <div className="flex text-xs text-zinc-500 border-b border-white/10 pb-4 uppercase tracking-wider font-medium">
-              <div className="w-32">{isAuthenticated ? 'Event' : 'Technician'}</div>
-              <div className="flex-1 grid grid-cols-6 gap-2 text-center">
-                 <span>7 AM</span> <span>8 AM</span> <span>9 AM</span> <span>10 AM</span> <span>11 AM</span> <span>12 PM</span>
-              </div>
-            </div>
-
-            {/* Show calendar events when authenticated */}
+          {/* Vertical event list */}
+          <div className="space-y-3 max-h-[400px] overflow-y-auto custom-scrollbar">
             {isAuthenticated ? (
               calendarEvents.length > 0 ? (
-                calendarEvents.slice(0, 4).map((event, i) => {
-                  const startDate = new Date(event.start.dateTime);
-                  const endDate = new Date(event.end.dateTime);
-                  const startHour = startDate.getHours() + startDate.getMinutes() / 60;
-                  const endHour = endDate.getHours() + endDate.getMinutes() / 60;
-                  const duration = endHour - startHour;
+                calendarEvents.map((event) => {
+                  // Handle both timed and all-day events
+                  const hasTime = !!event.start.dateTime;
+                  const startDateTime = event.start.dateTime || event.start.date;
+                  const endDateTime = event.end.dateTime || event.end.date;
 
-                  // Calculate position (7am = 0, each hour = 16.6%)
-                  const startPos = Math.max(0, (startHour - 7) * 16.6);
-                  const widthPercent = Math.min(duration * 16.6, 100 - startPos);
+                  // Format time helper - returns null for all-day events
+                  const formatTime = (dateTimeStr: string | undefined, isAllDay: boolean) => {
+                    if (isAllDay || !dateTimeStr) return null;
+                    const date = new Date(dateTimeStr);
+                    if (isNaN(date.getTime())) return null;
+                    return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true });
+                  };
+
+                  const startTime = formatTime(startDateTime, !hasTime);
+                  const endTime = formatTime(endDateTime, !hasTime);
 
                   // Get color based on job type
                   const jobType = event.extendedProperties?.private?.jobType;
                   const colorMap: Record<string, string> = {
-                    'Concrete Test': 'bg-gradient-to-r from-blue-500 to-blue-700',
-                    'Soil Density': 'bg-gradient-to-r from-purple-500 to-purple-700',
-                    'Asphalt Coring': 'bg-gradient-to-r from-brand-orange to-brand-red',
-                    'Rebar Inspection': 'bg-gradient-to-r from-green-500 to-green-700',
-                    'Fireproofing': 'bg-gradient-to-r from-red-500 to-red-700',
+                    'Concrete Test': 'bg-blue-500',
+                    'Soil Density': 'bg-purple-500',
+                    'Asphalt Coring': 'bg-brand-orange',
+                    'Rebar Inspection': 'bg-green-500',
+                    'Fireproofing': 'bg-red-500',
                   };
-                  const color = colorMap[jobType || ''] || 'bg-gradient-to-r from-brand-orange to-brand-red';
+                  const color = colorMap[jobType || ''] || 'bg-brand-orange';
 
                   return (
-                    <div key={event.id} className="flex items-center group">
-                      <div className="w-32 flex items-center gap-3">
-                        <div className="w-2 h-2 rounded-full bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.4)]" />
-                        <span className="text-sm font-medium text-zinc-300 group-hover:text-white transition-colors truncate">
-                          {event.summary?.slice(0, 12) || 'Event'}
-                        </span>
-                      </div>
-                      <div className="flex-1 h-12 bg-white/5 rounded-xl relative overflow-hidden border border-white/5">
-                        {startHour >= 7 && startHour < 13 && (
-                          <div
-                            className={`absolute top-1.5 bottom-1.5 rounded-lg ${color} shadow-lg cursor-pointer flex items-center justify-center hover:brightness-110 transition-all`}
-                            style={{
-                              left: `${startPos}%`,
-                              width: `${Math.max(widthPercent, 10)}%`
-                            }}
-                            title={`${event.summary}\n${startDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} - ${endDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
-                          >
-                            <span className="text-[10px] text-white font-bold truncate px-2 tracking-wide">
-                              {event.summary?.slice(0, 15) || 'Event'}
-                            </span>
+                    <div
+                      key={event.id}
+                      className="flex gap-4 p-4 dark:bg-white/5 bg-slate-50 border dark:border-white/5 border-slate-200 rounded-xl dark:hover:bg-white/10 hover:bg-slate-100 hover:border-brand-orange/30 transition-all cursor-pointer group"
+                    >
+                      {/* Time column */}
+                      <div className="text-right w-36 shrink-0">
+                        {startTime && endTime ? (
+                          <div className="text-sm font-bold dark:text-white text-slate-900">
+                            {startTime} - {endTime}
+                          </div>
+                        ) : (
+                          <div className="text-sm font-medium dark:text-zinc-500 text-slate-500">
+                            All day
                           </div>
                         )}
-                        {/* Grid lines */}
-                        <div className="absolute inset-0 grid grid-cols-6 pointer-events-none">
-                          {[...Array(6)].map((_, j) => (
-                            <div key={j} className="border-r border-white/5 h-full"></div>
-                          ))}
-                        </div>
+                      </div>
+
+                      {/* Color indicator */}
+                      <div className={`w-1 rounded-full ${color}`} />
+
+                      {/* Event details */}
+                      <div className="flex-1 min-w-0">
+                        <h4 className="text-sm font-bold dark:text-zinc-200 text-slate-700 dark:group-hover:text-white group-hover:text-slate-900 truncate">
+                          {event.summary || 'Untitled Event'}
+                        </h4>
+                        {event.location && (
+                          <p className="text-xs dark:text-zinc-500 text-slate-500 flex items-center gap-1 mt-1">
+                            <MapPin size={10} />
+                            <span className="truncate">{event.location}</span>
+                          </p>
+                        )}
+                        {jobType && (
+                          <span className="inline-block mt-2 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide dark:bg-white/10 bg-slate-200 dark:text-zinc-400 text-slate-600 rounded">
+                            {jobType}
+                          </span>
+                        )}
                       </div>
                     </div>
                   );
                 })
               ) : (
                 /* No events state */
-                <div className="flex items-center justify-center py-8 text-center">
-                  <div>
-                    <Calendar size={24} className="text-zinc-600 mx-auto mb-2" />
-                    <p className="text-sm text-zinc-500">No events scheduled for today</p>
-                    <p className="text-xs text-zinc-600 mt-1">Events from your Google Calendar will appear here</p>
-                  </div>
+                <div className="flex flex-col items-center justify-center py-12 text-center">
+                  <Calendar size={32} className="dark:text-zinc-600 text-slate-400 mb-3" />
+                  <p className="text-sm dark:text-zinc-400 text-slate-500">No events scheduled for today</p>
+                  <p className="text-xs dark:text-zinc-600 text-slate-400 mt-1">Events from your Google Calendar will appear here</p>
                 </div>
               )
             ) : (
-              /* Demo data when not authenticated */
-              [{
-                name: 'Sarah Connor', job: 'Concrete Pour', start: 2, duration: 2, color: 'bg-gradient-to-r from-brand-orange to-brand-red'
-              }, {
-                name: 'Mike Ross', job: 'Soil Compaction', start: 1, duration: 3, color: 'bg-zinc-700'
-              }, {
-                name: 'John Doe', job: 'Rebar Inspect', start: 0, duration: 4, color: 'bg-gradient-to-r from-brand-orange to-brand-red'
-              }].map((tech, i) => (
-                <div key={i} className="flex items-center group">
-                  <div className="w-32 flex items-center gap-3">
-                    <div className={`w-2 h-2 rounded-full shadow-[0_0_8px_rgba(255,255,255,0.2)] ${i === 1 ? 'bg-zinc-500' : 'bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.4)]'}`}></div>
-                    <span className="text-sm font-medium text-zinc-300 group-hover:text-white transition-colors">{tech.name}</span>
-                  </div>
-                  <div className="flex-1 h-12 bg-white/5 rounded-xl relative overflow-hidden border border-white/5">
-                    <div
-                      className={`absolute top-1.5 bottom-1.5 rounded-lg ${tech.color} shadow-lg cursor-pointer flex items-center justify-center hover:brightness-110 transition-all`}
-                      style={{
-                        left: `${tech.start * 16.6}%`,
-                        width: `${tech.duration * 16.6}%`
-                      }}
-                    >
-                      <span className="text-[10px] text-white font-bold truncate px-2 tracking-wide">
-                        {tech.job}
-                      </span>
-                    </div>
-                    {/* Grid lines */}
-                    <div className="absolute inset-0 grid grid-cols-6 pointer-events-none">
-                      {[...Array(6)].map((_, j) => (
-                        <div key={j} className="border-r border-white/5 h-full"></div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              ))
+              /* Connect Calendar prompt when not authenticated */
+              <div className="flex flex-col items-center justify-center py-12 text-center">
+                <Calendar size={32} className="dark:text-zinc-600 text-slate-400 mb-3" />
+                <p className="text-sm dark:text-zinc-400 text-slate-500 mb-1">Connect Google Calendar</p>
+                <p className="text-xs dark:text-zinc-600 text-slate-400">
+                  Sign in to see your scheduled events for today
+                </p>
+              </div>
             )}
           </div>
         </div>
 
-        {/* Map / Unassigned Orders Placeholder */}
-        <div className="space-y-6">
-          <div className="glass-card rounded-2xl overflow-hidden h-64 relative group border border-white/10">
-             <div className="absolute inset-0 bg-gradient-to-br from-zinc-800 to-black flex flex-col items-center justify-center text-center p-4">
-                <div className="bg-white/5 p-5 rounded-full mb-4 backdrop-blur-md border border-white/10 group-hover:scale-110 group-hover:border-brand-orange/50 transition-all duration-300">
-                  <MapPin size={32} className="text-zinc-400 group-hover:text-brand-orange transition-colors" />
-                </div>
-                <h4 className="text-white font-medium text-lg">Map View</h4>
-                <p className="text-sm text-zinc-500 mt-2 max-w-[200px]">View technicians and unassigned orders on the map.</p>
-             </div>
-             <div className="absolute bottom-0 inset-x-0 p-4 bg-gradient-to-t from-black via-black/80 to-transparent">
-               <div className="flex items-center justify-center gap-2">
-                 <div className="w-2 h-2 rounded-full bg-brand-orange animate-pulse"></div>
-                 <p className="text-xs font-bold text-white uppercase tracking-wider">8 Unassigned Orders</p>
-               </div>
-             </div>
+        {/* In Progress Projects Section */}
+        <div className="glass-card rounded-2xl p-5 flex flex-col h-full">
+          <div className="flex justify-between items-center mb-4">
+            <h3 className="text-lg font-bold dark:text-white text-slate-900">In Progress</h3>
+            <button
+              onClick={() => onNavigate?.('projects')}
+              className="text-xs font-medium text-brand-orange dark:hover:text-white hover:text-brand-red flex items-center gap-1 transition-colors"
+            >
+              View All <ArrowRight size={12} />
+            </button>
           </div>
 
-          <div className="space-y-3">
-            <h4 className="text-zinc-400 font-bold text-xs uppercase tracking-wider mb-2">Priority Tasks</h4>
-            {[
-              { title: 'Asphalt Density Test', sub: 'Downtown Metro Site', urgency: 'High' },
-              { title: 'Pre-pour Inspection', sub: 'Northern Ridge Project', urgency: 'Med' }
-            ].map((task, i) => (
-              <div key={i} className="bg-white/5 border border-white/5 p-4 rounded-xl hover:bg-white/10 hover:border-brand-orange/30 cursor-pointer transition-all flex justify-between items-center group">
-                 <div>
-                    <h5 className="text-sm font-bold text-zinc-200 group-hover:text-white">{task.title}</h5>
-                    <p className="text-xs text-zinc-500 mt-0.5">{task.sub}</p>
-                 </div>
-                 <div className="w-1.5 h-1.5 rounded-full bg-brand-orange"></div>
+          {/* Project Cards */}
+          <div className="space-y-3 overflow-y-auto custom-scrollbar flex-1 pr-1">
+            {inProgressProjects.length === 0 ? (
+              <div className="flex items-center justify-center py-8 text-center">
+                <div>
+                  <Briefcase size={24} className="dark:text-zinc-600 text-slate-400 mx-auto mb-2" />
+                  <p className="text-sm dark:text-zinc-500 text-slate-500">No projects in progress</p>
+                  <p className="text-xs dark:text-zinc-600 text-slate-400 mt-1">Move projects from Pending to get started</p>
+                </div>
               </div>
-            ))}
+            ) : (
+              inProgressProjects.map((project) => (
+                <div
+                  key={project.id}
+                  className="dark:bg-white/5 bg-slate-50 border dark:border-white/5 border-slate-200 p-4 rounded-xl dark:hover:bg-white/10 hover:bg-slate-100 hover:border-brand-orange/30 cursor-pointer transition-all group"
+                >
+                  {/* Header: Title */}
+                  <div className="mb-3">
+                    <h5 className="text-sm font-bold dark:text-zinc-200 text-slate-700 dark:group-hover:text-white group-hover:text-slate-900 leading-tight">
+                      {project.title}
+                    </h5>
+                  </div>
+
+                  {/* Client & Location */}
+                  <div className="flex items-center gap-4 text-xs dark:text-zinc-500 text-slate-500 mb-3">
+                    <span className="flex items-center gap-1">
+                      <Building size={11} />
+                      {project.client}
+                    </span>
+                    {project.location && (
+                      <span className="flex items-center gap-1">
+                        <MapPin size={11} />
+                        {project.location}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Progress Bar */}
+                  <div className="mb-3">
+                    <div className="flex justify-between items-center mb-1">
+                      <span className="text-[10px] dark:text-zinc-500 text-slate-500 uppercase tracking-wider font-medium">Progress</span>
+                      <span className="text-[10px] dark:text-zinc-400 text-slate-600 font-bold">{project.progress ?? 0}%</span>
+                    </div>
+                    <div className="h-1.5 dark:bg-white/10 bg-slate-200 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-gradient-to-r from-brand-orange to-brand-red rounded-full transition-all duration-500"
+                        style={{ width: `${project.progress ?? 0}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Footer: Technicians + Due Date */}
+                  <div className="flex justify-between items-center">
+                    <div className="flex -space-x-2">
+                      {project.technicians.slice(0, 3).map((tech, i) => (
+                        <img
+                          key={i}
+                          src={tech.avatar}
+                          alt={tech.name}
+                          title={tech.name}
+                          className="w-6 h-6 rounded-full object-cover border-2 dark:border-brand-card border-white"
+                        />
+                      ))}
+                      {project.technicians.length > 3 && (
+                        <div className="w-6 h-6 rounded-full dark:bg-white/10 bg-slate-200 border-2 dark:border-brand-card border-white flex items-center justify-center">
+                          <span className="text-[9px] dark:text-zinc-400 text-slate-600 font-bold">+{project.technicians.length - 3}</span>
+                        </div>
+                      )}
+                    </div>
+                    <span className="text-[10px] dark:text-zinc-500 text-slate-500 font-medium flex items-center gap-1">
+                      <Clock size={10} />
+                      {project.date}
+                    </span>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
       </div>

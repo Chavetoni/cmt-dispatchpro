@@ -9,6 +9,7 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Clock, MapPin, Calendar, RefreshCw } from 'lucide-react';
 import type { GoogleCalendarEvent } from '@/services/google-calendar';
+import { getEventDotColor } from '@/utils/eventColors';
 
 interface DashboardCalendarProps {
   /** Events to display */
@@ -21,24 +22,12 @@ interface DashboardCalendarProps {
   isAuthenticated?: boolean;
 }
 
-/** Days of week abbreviations */
 const DAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
-
-/** Month names */
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December'
 ];
 
-/** Event color mapping by job type */
-const EVENT_COLORS: Record<string, string> = {
-  'Concrete Test': 'bg-blue-500',
-  'Soil Density': 'bg-purple-500',
-  'Asphalt Coring': 'bg-orange-500',
-  'Rebar Inspection': 'bg-green-500',
-  'Fireproofing': 'bg-red-500',
-  default: 'bg-brand-orange',
-};
 
 /**
  * Get calendar grid for a month
@@ -75,23 +64,29 @@ function getMonthGrid(year: number, month: number): (number | null)[][] {
   return grid;
 }
 
-/**
- * Get event color class
- */
-function getEventColor(event: GoogleCalendarEvent): string {
-  const jobType = event.extendedProperties?.private?.jobType;
-  return EVENT_COLORS[jobType || ''] || EVENT_COLORS.default;
-}
 
 /**
- * Format time from ISO string
+ * Format time from ISO string, handles all-day events
  */
-function formatTime(dateTime: string): string {
-  return new Date(dateTime).toLocaleTimeString([], {
+function formatTime(dateTime: string | undefined): string | null {
+  if (!dateTime) return null;
+  const date = new Date(dateTime);
+  if (isNaN(date.getTime())) return null;
+  return date.toLocaleTimeString([], {
     hour: 'numeric',
     minute: '2-digit',
     hour12: true
   });
+}
+
+/**
+ * Get the date string for comparison/grouping
+ */
+function getEventDate(event: GoogleCalendarEvent): Date | null {
+  const dateTimeStr = event.start.dateTime || event.start.date;
+  if (!dateTimeStr) return null;
+  const date = new Date(dateTimeStr);
+  return isNaN(date.getTime()) ? null : date;
 }
 
 /**
@@ -127,7 +122,8 @@ export function DashboardCalendar({
   const eventsByDate = useMemo(() => {
     const grouped: Record<string, GoogleCalendarEvent[]> = {};
     events.forEach((event) => {
-      const date = new Date(event.start.dateTime);
+      const date = getEventDate(event);
+      if (!date) return;
       const key = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
       if (!grouped[key]) grouped[key] = [];
       grouped[key].push(event);
@@ -138,10 +134,16 @@ export function DashboardCalendar({
   // Get today's events sorted by time
   const todayEvents = useMemo(() => {
     return events
-      .filter((event) => isSameDay(new Date(event.start.dateTime), today))
-      .sort((a, b) =>
-        new Date(a.start.dateTime).getTime() - new Date(b.start.dateTime).getTime()
-      );
+      .filter((event) => {
+        const eventDate = getEventDate(event);
+        return eventDate && isSameDay(eventDate, today);
+      })
+      .sort((a, b) => {
+        const aDate = getEventDate(a);
+        const bDate = getEventDate(b);
+        if (!aDate || !bDate) return 0;
+        return aDate.getTime() - bDate.getTime();
+      });
   }, [events, today]);
 
   // Navigation handlers
@@ -178,7 +180,7 @@ export function DashboardCalendar({
     <div className="flex flex-col h-full">
       {/* Header */}
       <div className="flex items-center justify-between mb-4">
-        <h3 className="text-lg font-bold text-white flex items-center gap-2">
+        <h3 className="text-lg font-bold dark:text-white text-slate-900 flex items-center gap-2">
           <Calendar size={18} className="text-brand-orange" />
           Calendar
         </h3>
@@ -186,7 +188,7 @@ export function DashboardCalendar({
           <button
             onClick={onRefresh}
             disabled={isSyncing || !isAuthenticated}
-            className="p-1.5 text-zinc-400 hover:text-white hover:bg-white/10 rounded-lg transition-colors disabled:opacity-50"
+            className="p-1.5 dark:text-zinc-400 text-slate-500 dark:hover:text-white hover:text-slate-900 dark:hover:bg-white/10 hover:bg-slate-200 rounded-lg transition-colors disabled:opacity-50"
             title={isAuthenticated ? 'Sync now' : 'Connect calendar to sync'}
           >
             <RefreshCw size={14} className={isSyncing ? 'animate-spin' : ''} />
@@ -200,19 +202,19 @@ export function DashboardCalendar({
         <div className="flex items-center justify-between mb-3">
           <button
             onClick={goToPreviousMonth}
-            className="p-1 text-zinc-400 hover:text-white hover:bg-white/10 rounded transition-colors"
+            className="p-1 dark:text-zinc-400 text-slate-500 dark:hover:text-white hover:text-slate-900 dark:hover:bg-white/10 hover:bg-slate-200 rounded transition-colors"
           >
             <ChevronLeft size={16} />
           </button>
           <button
             onClick={goToToday}
-            className="text-sm font-medium text-white hover:text-brand-orange transition-colors"
+            className="text-sm font-medium dark:text-white text-slate-900 hover:text-brand-orange transition-colors"
           >
             {MONTHS[currentMonth.getMonth()]} {currentMonth.getFullYear()}
           </button>
           <button
             onClick={goToNextMonth}
-            className="p-1 text-zinc-400 hover:text-white hover:bg-white/10 rounded transition-colors"
+            className="p-1 dark:text-zinc-400 text-slate-500 dark:hover:text-white hover:text-slate-900 dark:hover:bg-white/10 hover:bg-slate-200 rounded transition-colors"
           >
             <ChevronRight size={16} />
           </button>
@@ -221,7 +223,7 @@ export function DashboardCalendar({
         {/* Day Headers */}
         <div className="grid grid-cols-7 gap-1 mb-1">
           {DAYS.map((day) => (
-            <div key={day} className="text-center text-[10px] font-medium text-zinc-500 py-1">
+            <div key={day} className="text-center text-[10px] font-medium dark:text-zinc-500 text-slate-500 py-1">
               {day}
             </div>
           ))}
@@ -240,8 +242,8 @@ export function DashboardCalendar({
                     key={dayIndex}
                     className={`
                       relative h-8 flex flex-col items-center justify-center rounded-lg text-xs
-                      ${day ? 'hover:bg-white/10 cursor-pointer' : ''}
-                      ${dayIsToday ? 'bg-brand-orange text-white font-bold' : day ? 'text-zinc-300' : ''}
+                      ${day ? 'dark:hover:bg-white/10 hover:bg-slate-200 cursor-pointer' : ''}
+                      ${dayIsToday ? 'bg-brand-orange text-white font-bold' : day ? 'dark:text-zinc-300 text-slate-700' : ''}
                     `}
                   >
                     {day && (
@@ -253,7 +255,7 @@ export function DashboardCalendar({
                             {dayEvents.slice(0, 3).map((event, i) => (
                               <div
                                 key={i}
-                                className={`w-1 h-1 rounded-full ${getEventColor(event)}`}
+                                className={`w-1 h-1 rounded-full ${getEventDotColor(event)}`}
                               />
                             ))}
                           </div>
@@ -269,15 +271,15 @@ export function DashboardCalendar({
       </div>
 
       {/* Divider */}
-      <div className="border-t border-white/10 my-3" />
+      <div className="border-t dark:border-white/10 border-slate-200 my-3" />
 
       {/* Today's Agenda */}
       <div className="flex-1 overflow-hidden flex flex-col">
         <div className="flex items-center justify-between mb-3">
-          <h4 className="text-xs font-bold text-zinc-400 uppercase tracking-wider">
+          <h4 className="text-xs font-bold dark:text-zinc-400 text-slate-500 uppercase tracking-wider">
             Today's Schedule
           </h4>
-          <span className="text-[10px] text-zinc-500 bg-white/5 px-2 py-0.5 rounded-full">
+          <span className="text-[10px] dark:text-zinc-500 text-slate-500 dark:bg-white/5 bg-slate-100 px-2 py-0.5 rounded-full">
             {todayEvents.length} events
           </span>
         </div>
@@ -286,11 +288,11 @@ export function DashboardCalendar({
           /* Not connected state */
           <div className="flex-1 flex items-center justify-center">
             <div className="text-center py-4">
-              <div className="w-10 h-10 mx-auto mb-2 rounded-full bg-white/5 border border-white/10 flex items-center justify-center">
-                <Calendar size={18} className="text-zinc-500" />
+              <div className="w-10 h-10 mx-auto mb-2 rounded-full dark:bg-white/5 bg-slate-100 border dark:border-white/10 border-slate-200 flex items-center justify-center">
+                <Calendar size={18} className="dark:text-zinc-500 text-slate-400" />
               </div>
-              <p className="text-xs text-zinc-500">Connect Google Calendar</p>
-              <p className="text-[10px] text-zinc-600 mt-1">to see your schedule</p>
+              <p className="text-xs dark:text-zinc-500 text-slate-500">Connect Google Calendar</p>
+              <p className="text-[10px] dark:text-zinc-600 text-slate-400 mt-1">to see your schedule</p>
             </div>
           </div>
         ) : todayEvents.length === 0 ? (
@@ -300,19 +302,23 @@ export function DashboardCalendar({
               <div className="w-10 h-10 mx-auto mb-2 rounded-full bg-green-500/10 border border-green-500/20 flex items-center justify-center">
                 <Clock size={18} className="text-green-400" />
               </div>
-              <p className="text-xs text-zinc-400">No events today</p>
-              <p className="text-[10px] text-zinc-500 mt-1">Enjoy your free time!</p>
+              <p className="text-xs dark:text-zinc-400 text-slate-500">No events today</p>
+              <p className="text-[10px] dark:text-zinc-500 text-slate-400 mt-1">Enjoy your free time!</p>
             </div>
           </div>
         ) : (
           /* Events list */
           <div className="flex-1 overflow-y-auto space-y-2 pr-1 custom-scrollbar">
             {todayEvents.map((event) => {
-              const colorClass = getEventColor(event);
+              const colorClass = getEventDotColor(event);
+              const isAllDay = !event.start.dateTime;
+              const startTime = formatTime(event.start.dateTime);
+              const endTime = formatTime(event.end.dateTime);
+
               return (
                 <div
                   key={event.id}
-                  className="group flex gap-3 p-2.5 rounded-xl bg-white/5 border border-white/5 hover:bg-white/10 hover:border-white/10 transition-all cursor-pointer"
+                  className="group flex gap-3 p-2.5 rounded-xl dark:bg-white/5 bg-slate-50 border dark:border-white/5 border-slate-200 dark:hover:bg-white/10 hover:bg-slate-100 dark:hover:border-white/10 hover:border-slate-300 transition-all cursor-pointer"
                 >
                   {/* Time indicator */}
                   <div className={`w-1 rounded-full ${colorClass} shrink-0`} />
@@ -320,18 +326,18 @@ export function DashboardCalendar({
                   {/* Event details */}
                   <div className="flex-1 min-w-0">
                     <div className="flex items-start justify-between gap-2">
-                      <h5 className="text-sm font-medium text-white truncate group-hover:text-brand-orange transition-colors">
-                        {event.summary}
+                      <h5 className="text-sm font-medium dark:text-white text-slate-900 truncate group-hover:text-brand-orange transition-colors">
+                        {event.summary || 'Untitled Event'}
                       </h5>
                     </div>
 
                     <div className="flex items-center gap-3 mt-1.5">
-                      <span className="flex items-center gap-1 text-[10px] text-zinc-500">
+                      <span className="flex items-center gap-1 text-[10px] dark:text-zinc-500 text-slate-500">
                         <Clock size={10} />
-                        {formatTime(event.start.dateTime)} - {formatTime(event.end.dateTime)}
+                        {isAllDay ? 'All day' : `${startTime} - ${endTime}`}
                       </span>
                       {event.location && (
-                        <span className="flex items-center gap-1 text-[10px] text-zinc-500 truncate">
+                        <span className="flex items-center gap-1 text-[10px] dark:text-zinc-500 text-slate-500 truncate">
                           <MapPin size={10} />
                           <span className="truncate">{event.location}</span>
                         </span>

@@ -57,7 +57,7 @@ export function SyncStatusIndicator({
   // Not authenticated - show disconnected state
   if (!isAuthenticated) {
     return (
-      <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium bg-zinc-800/50 text-zinc-500 border border-white/5">
+      <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium dark:bg-zinc-800/50 bg-slate-100 dark:text-zinc-500 text-slate-500 border dark:border-white/5 border-slate-200">
         <CloudOff size={12} />
         <span>Calendar not connected</span>
       </div>
@@ -75,7 +75,7 @@ export function SyncStatusIndicator({
         <button
           onClick={onForceSync}
           disabled={isSyncing}
-          className="p-2 text-zinc-400 hover:text-white hover:bg-white/5 rounded-lg transition-colors disabled:opacity-50"
+          className="p-2 dark:text-zinc-400 text-slate-500 dark:hover:text-white hover:text-slate-900 dark:hover:bg-white/5 hover:bg-slate-100 rounded-lg transition-colors disabled:opacity-50"
           title="Retry sync"
         >
           <RefreshCw size={16} className={isSyncing ? 'animate-spin' : ''} />
@@ -99,17 +99,17 @@ export function SyncStatusIndicator({
   // Normal state - show status and sync button
   return (
     <div className="flex items-center gap-3">
-      <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium bg-white/5 text-zinc-400 border border-white/10">
-        <Cloud size={12} className="text-green-400" />
+      <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium dark:bg-white/5 bg-slate-100 dark:text-zinc-400 text-slate-600 border dark:border-white/10 border-slate-200">
+        <Cloud size={12} className="text-green-500" />
         <span>{eventCount} events</span>
-        <span className="text-zinc-600">|</span>
-        <span className="text-zinc-500">{formatLastSync(lastSyncTime)}</span>
+        <span className="dark:text-zinc-600 text-slate-400">|</span>
+        <span className="dark:text-zinc-500 text-slate-500">{formatLastSync(lastSyncTime)}</span>
       </div>
 
       <button
         onClick={onForceSync}
         disabled={isSyncing}
-        className="p-2 text-zinc-400 hover:text-white hover:bg-white/5 rounded-lg transition-colors disabled:opacity-50"
+        className="p-2 dark:text-zinc-400 text-slate-500 dark:hover:text-white hover:text-slate-900 dark:hover:bg-white/5 hover:bg-slate-100 rounded-lg transition-colors disabled:opacity-50"
         title="Sync now"
       >
         <RefreshCw size={16} />

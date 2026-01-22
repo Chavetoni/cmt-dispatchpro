@@ -35,8 +35,10 @@ interface UseGoogleCalendarReturn {
   fetchEvents: (params?: ListEventsParams) => Promise<GoogleCalendarEvent[]>;
   /** Create a new event on the calendar */
   createEvent: (event: GoogleCalendarEventInput) => Promise<GoogleCalendarEvent>;
-  /** Update an existing event */
+  /** Update an existing event (PUT - requires full event data) */
   updateEvent: (eventId: string, event: GoogleCalendarEventInput) => Promise<GoogleCalendarEvent>;
+  /** Partially update an event (PATCH - allows partial data) */
+  patchEvent: (eventId: string, updates: Partial<GoogleCalendarEventInput>) => Promise<GoogleCalendarEvent>;
   /** Delete an event from the calendar */
   deleteEvent: (eventId: string) => Promise<void>;
   /** Get a single event by ID */
@@ -112,12 +114,12 @@ export function useGoogleCalendar(): UseGoogleCalendarReturn {
 
         if (err instanceof GoogleCalendarAPIError) {
           // Handle auth errors by logging out
-          if (err.isAuthError()) {
+          if (err.isAuthError) {
             errorMessage = 'Session expired. Please sign in again.';
             logout();
-          } else if (err.isRateLimited()) {
+          } else if (err.isRateLimited) {
             errorMessage = 'Too many requests. Please wait a moment and try again.';
-          } else if (err.isNotFound()) {
+          } else if (err.isNotFound) {
             errorMessage = 'Event not found. It may have been deleted.';
           } else {
             errorMessage = err.message;
@@ -134,10 +136,6 @@ export function useGoogleCalendar(): UseGoogleCalendarReturn {
     },
     [api, logout]
   );
-
-  // ============================================
-  // Event Operations
-  // ============================================
 
   const fetchEvents = useCallback(
     async (params?: ListEventsParams): Promise<GoogleCalendarEvent[]> => {
@@ -163,6 +161,13 @@ export function useGoogleCalendar(): UseGoogleCalendarReturn {
     [api, withErrorHandling]
   );
 
+  const patchEvent = useCallback(
+    async (eventId: string, updates: Partial<GoogleCalendarEventInput>): Promise<GoogleCalendarEvent> => {
+      return withErrorHandling(() => api!.patchEvent(eventId, updates));
+    },
+    [api, withErrorHandling]
+  );
+
   const deleteEvent = useCallback(
     async (eventId: string): Promise<void> => {
       return withErrorHandling(() => api!.deleteEvent(eventId));
@@ -176,7 +181,7 @@ export function useGoogleCalendar(): UseGoogleCalendarReturn {
         try {
           return await api!.getEvent(eventId);
         } catch (err) {
-          if (err instanceof GoogleCalendarAPIError && err.isNotFound()) {
+          if (err instanceof GoogleCalendarAPIError && err.isNotFound) {
             return null;
           }
           throw err;
@@ -185,10 +190,6 @@ export function useGoogleCalendar(): UseGoogleCalendarReturn {
     },
     [api, withErrorHandling]
   );
-
-  // ============================================
-  // Job-Specific Operations
-  // ============================================
 
   const createJobEvent = useCallback(
     async (job: Job, techId: string): Promise<GoogleCalendarEvent> => {
@@ -229,6 +230,7 @@ export function useGoogleCalendar(): UseGoogleCalendarReturn {
     fetchEvents,
     createEvent,
     updateEvent,
+    patchEvent,
     deleteEvent,
     getEvent,
     createJobEvent,

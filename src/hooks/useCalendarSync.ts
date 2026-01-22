@@ -16,6 +16,12 @@ const DEFAULT_POLL_INTERVAL = 30 * 1000;
 /** Minimum polling interval (10 seconds) */
 const MIN_POLL_INTERVAL = 10 * 1000;
 
+/** Track the last fetched date range to detect changes */
+interface DateRange {
+  timeMin: string | undefined;
+  timeMax: string | undefined;
+}
+
 interface UseCalendarSyncOptions {
   /** Polling interval in milliseconds (default: 30000) */
   pollInterval?: number;
@@ -107,6 +113,12 @@ export function useCalendarSync(options: UseCalendarSyncOptions = {}): UseCalend
   // Ref to prevent duplicate syncs
   const isSyncingRef = useRef(false);
 
+  // Ref to track request ID for ignoring stale responses
+  const requestIdRef = useRef(0);
+
+  // Ref to track last fetched date range
+  const lastDateRangeRef = useRef<DateRange>({ timeMin: undefined, timeMax: undefined });
+
   // Ensure poll interval is at least the minimum
   const effectivePollInterval = Math.max(pollInterval, MIN_POLL_INTERVAL);
 
@@ -118,6 +130,9 @@ export function useCalendarSync(options: UseCalendarSyncOptions = {}): UseCalend
     if (isSyncingRef.current || !isReady) {
       return;
     }
+
+    // Increment request ID to track this specific request
+    const currentRequestId = ++requestIdRef.current;
 
     isSyncingRef.current = true;
     setIsSyncing(true);
@@ -132,18 +147,33 @@ export function useCalendarSync(options: UseCalendarSyncOptions = {}): UseCalend
         orderBy: 'startTime',
       });
 
+      // Ignore stale responses (if user navigated to different week while fetching)
+      if (currentRequestId !== requestIdRef.current) {
+        console.log('[useCalendarSync] Ignoring stale response from request', currentRequestId);
+        return;
+      }
+
+      // Update last fetched date range
+      lastDateRangeRef.current = { timeMin, timeMax };
+
       setEvents(fetchedEvents);
       setLastSyncTime(new Date());
-
-      // Notify callback
       onSync?.(fetchedEvents);
     } catch (err) {
+      // Ignore errors from stale requests
+      if (currentRequestId !== requestIdRef.current) {
+        return;
+      }
+
       const errorMessage = err instanceof Error ? err.message : 'Sync failed';
       setError(errorMessage);
       onError?.(err instanceof Error ? err : new Error(errorMessage));
     } finally {
-      setIsSyncing(false);
-      isSyncingRef.current = false;
+      // Only clear syncing state if this is still the current request
+      if (currentRequestId === requestIdRef.current) {
+        setIsSyncing(false);
+        isSyncingRef.current = false;
+      }
     }
   }, [isReady, fetchEvents, timeMin, timeMax, maxResults, onSync, onError]);
 
@@ -154,23 +184,14 @@ export function useCalendarSync(options: UseCalendarSyncOptions = {}): UseCalend
     await performSync();
   }, [performSync]);
 
-  /**
-   * Start automatic polling
-   */
   const startAutoSync = useCallback(() => {
     setIsAutoSyncEnabled(true);
   }, []);
 
-  /**
-   * Stop automatic polling
-   */
   const stopAutoSync = useCallback(() => {
     setIsAutoSyncEnabled(false);
   }, []);
 
-  /**
-   * Clear all synced events
-   */
   const clearEvents = useCallback(() => {
     setEvents([]);
     setLastSyncTime(null);
@@ -211,8 +232,28 @@ export function useCalendarSync(options: UseCalendarSyncOptions = {}): UseCalend
   useEffect(() => {
     if (!isAuthenticated) {
       clearEvents();
+      lastDateRangeRef.current = { timeMin: undefined, timeMax: undefined };
     }
   }, [isAuthenticated, clearEvents]);
+
+  // Trigger sync when date range changes (for week navigation)
+  useEffect(() => {
+    // Skip if not authenticated or not ready
+    if (!isAuthenticated || !isReady || !isAutoSyncEnabled) {
+      return;
+    }
+
+    // Check if date range has changed
+    const hasDateRangeChanged =
+      lastDateRangeRef.current.timeMin !== timeMin ||
+      lastDateRangeRef.current.timeMax !== timeMax;
+
+    // If date range changed and we have both values, trigger sync
+    if (hasDateRangeChanged && timeMin && timeMax) {
+      console.log('[useCalendarSync] Date range changed, triggering sync');
+      performSync();
+    }
+  }, [timeMin, timeMax, isAuthenticated, isReady, isAutoSyncEnabled, performSync]);
 
   return {
     events,

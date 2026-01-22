@@ -1,20 +1,12 @@
-
-export interface Technician {
-  id: string;
-  name: string;
-  email: string;
-  status: 'Available' | 'On-Site' | 'Traveling' | 'Off-Duty';
-  currentAssignment?: string;
-  avatar: string;
-  certs: string[];
-}
+// Note: Technician data is now simplified to just names
+// See src/data/technicians.ts for the technician list
 
 export interface Project {
   id: string;
   name: string;
   client: string;
   status: 'In Progress' | 'Scheduled' | 'On Hold' | 'Completed';
-  technicians: string[]; // Image URLs
+  technicians: string[];
   description: string;
 }
 
@@ -43,11 +35,13 @@ export interface Job {
 
 export interface SchedulerEvent {
   id: string;
-  techId: string;
+  techName: string;
   title: string;
   startHour: number; // 0-23
   durationHours: number;
   color: string;
   /** Google Calendar event ID for two-way sync */
   googleEventId?: string;
+  /** Date for multi-day views */
+  date?: string;
 }

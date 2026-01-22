@@ -9,9 +9,6 @@ import React from 'react';
 import { LogOut, Loader2, Calendar } from 'lucide-react';
 import { useGoogleAuth } from '@/contexts/GoogleAuthContext';
 
-/**
- * Google brand colors for the logo
- */
 const GoogleLogo = () => (
   <svg viewBox="0 0 24 24" width="16" height="16" className="shrink-0">
     <path
@@ -56,7 +53,6 @@ export function GoogleLoginButton({
   const { isAuthenticated, login, logout, isLoading, error, clearError } =
     useGoogleAuth();
 
-  // Loading state
   if (isLoading) {
     return (
       <button
@@ -69,7 +65,6 @@ export function GoogleLoginButton({
     );
   }
 
-  // Connected state
   if (isAuthenticated) {
     if (compact) {
       return (

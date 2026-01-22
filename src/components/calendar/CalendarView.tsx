@@ -5,9 +5,34 @@
  * similar to Google Calendar's week view.
  */
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useCallback, useState, useRef } from 'react';
 import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
+import {
+  DndContext,
+  DragOverlay,
+  pointerWithin,
+  useSensor,
+  useSensors,
+  PointerSensor,
+  useDndMonitor,
+  useDroppable,
+  type DragEndEvent,
+  type DragStartEvent,
+  type DragMoveEvent,
+} from '@dnd-kit/core';
+import { snapCenterToCursor } from '@dnd-kit/modifiers';
 import type { GoogleCalendarEvent } from '@/services/google-calendar';
+import { useEventLayout } from '@/hooks/useEventLayout';
+import { DraggableEvent } from './DraggableEvent';
+import { getEventColorClasses } from '@/utils/eventColors';
+
+/** Data passed when an event is dropped to a new time/day */
+export interface EventDropData {
+  event: GoogleCalendarEvent;
+  newDate: string; // ISO date string (YYYY-MM-DD)
+  newStartTime: string; // HH:MM format
+  newEndTime: string; // HH:MM format
+}
 
 interface CalendarViewProps {
   /** Events to display */
@@ -22,23 +47,19 @@ interface CalendarViewProps {
   onRefresh?: () => void;
   /** Whether user is authenticated */
   isAuthenticated?: boolean;
+  /** Callback when an event is clicked */
+  onEventClick?: (event: GoogleCalendarEvent) => void;
+  /** Callback when an event is dropped to a new time/day */
+  onEventDrop?: (data: EventDropData) => void;
+  /** Toast notification callback for displaying errors */
+  showToast?: (type: 'success' | 'error', message: string) => void;
+  /** ID of recently dropped event (for animation) - controlled by parent */
+  justDroppedEventId?: string | null;
 }
 
-/** Hours to display (6am to 9pm) */
-const HOURS = Array.from({ length: 16 }, (_, i) => i + 6);
-
-/** Days of the week */
+const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-/** Color mapping for event types */
-const EVENT_COLORS: Record<string, { bg: string; border: string; text: string }> = {
-  'Concrete Test': { bg: 'bg-blue-500/20', border: 'border-blue-500/50', text: 'text-blue-300' },
-  'Soil Density': { bg: 'bg-purple-500/20', border: 'border-purple-500/50', text: 'text-purple-300' },
-  'Asphalt Coring': { bg: 'bg-orange-500/20', border: 'border-orange-500/50', text: 'text-orange-300' },
-  'Rebar Inspection': { bg: 'bg-green-500/20', border: 'border-green-500/50', text: 'text-green-300' },
-  'Fireproofing': { bg: 'bg-red-500/20', border: 'border-red-500/50', text: 'text-red-300' },
-  default: { bg: 'bg-brand-orange/20', border: 'border-brand-orange/50', text: 'text-brand-orange' },
-};
 
 /**
  * Get the start of the week (Sunday) for a given date
@@ -95,35 +116,307 @@ function formatWeekRange(weekDays: Date[]): string {
 }
 
 /**
+ * Get the date from an event (handles both timed and all-day events)
+ */
+function getEventDate(event: GoogleCalendarEvent): Date | null {
+  const dateTimeStr = event.start.dateTime || event.start.date;
+  if (!dateTimeStr) return null;
+  const date = new Date(dateTimeStr);
+  return isNaN(date.getTime()) ? null : date;
+}
+
+/**
+ * Check if event is an all-day event
+ */
+function isAllDayEvent(event: GoogleCalendarEvent): boolean {
+  return !event.start.dateTime && !!event.start.date;
+}
+
+/**
  * Parse event time and calculate position
  */
 function getEventPosition(event: GoogleCalendarEvent, dayIndex: number) {
-  const startDate = new Date(event.start.dateTime);
-  const endDate = new Date(event.end.dateTime);
+  // Handle all-day events
+  if (isAllDayEvent(event)) {
+    return {
+      top: 0,
+      height: 30,
+      startTime: 'All day',
+      endTime: '',
+      isAllDay: true,
+    };
+  }
+
+  const startDateStr = event.start.dateTime || event.start.date;
+  const endDateStr = event.end.dateTime || event.end.date;
+
+  if (!startDateStr || !endDateStr) {
+    return { top: 0, height: 30, startTime: '', endTime: '', isAllDay: false };
+  }
+
+  const startDate = new Date(startDateStr);
+  const endDate = new Date(endDateStr);
+
+  if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
+    return { top: 0, height: 30, startTime: '', endTime: '', isAllDay: false };
+  }
 
   const startHour = startDate.getHours() + startDate.getMinutes() / 60;
   const endHour = endDate.getHours() + endDate.getMinutes() / 60;
   const duration = endHour - startHour;
 
-  // Calculate top position (relative to 6am start)
-  const topOffset = (startHour - 6) * 60; // 60px per hour
+  // Calculate top position (relative to midnight start)
+  const topOffset = startHour * 60; // 60px per hour
   const height = duration * 60;
 
   return {
     top: Math.max(0, topOffset),
     height: Math.max(30, height), // Minimum 30px height
-    startTime: startDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    endTime: endDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    startTime: startDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }),
+    endTime: endDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }),
+    isAllDay: false,
   };
 }
 
-/**
- * Get color scheme for an event based on its type
- */
-function getEventColor(event: GoogleCalendarEvent) {
-  const jobType = event.extendedProperties?.private?.jobType;
-  return EVENT_COLORS[jobType || ''] || EVENT_COLORS.default;
+
+/** Hover slot info for visual feedback */
+interface HoverSlotInfo {
+  dayIndex: number;
+  hour: number;
+  quarter: number;
 }
+
+/**
+ * Calculate slot from pointer position relative to grid
+ */
+function calculateSlotFromPosition(
+  x: number,
+  y: number,
+  gridRect: DOMRect,
+  scrollTop: number
+): HoverSlotInfo | null {
+  // Adjust for scroll position
+  const relativeX = x - gridRect.left;
+  const relativeY = y - gridRect.top + scrollTop;
+
+  // Check bounds
+  if (relativeX < 0 || relativeY < 0) return null;
+
+  // Calculate day (7 columns)
+  const dayWidth = gridRect.width / 7;
+  const dayIndex = Math.floor(relativeX / dayWidth);
+  if (dayIndex < 0 || dayIndex > 6) return null;
+
+  // Calculate hour and quarter (60px per hour, 15px per quarter)
+  const hourHeight = 60;
+  const quarterHeight = 15;
+  const hour = Math.floor(relativeY / hourHeight); // Starts at midnight
+  const quarter = Math.floor((relativeY % hourHeight) / quarterHeight);
+
+  if (hour < 0 || hour > 23) return null; // Within visible hours
+
+  return { dayIndex, hour, quarter: Math.min(quarter, 3) };
+}
+
+/**
+ * Single droppable zone covering the entire grid
+ * Much more performant than 448 individual droppables
+ */
+function GridDropZone({
+  children,
+  onHoverChange,
+  gridRef,
+}: {
+  children: React.ReactNode;
+  onHoverChange: (slot: HoverSlotInfo | null) => void;
+  gridRef: React.RefObject<HTMLDivElement | null>;
+}) {
+  const { setNodeRef } = useDroppable({
+    id: 'calendar-grid',
+    data: { type: 'grid' },
+  });
+
+  // Track current mouse position during drag for hover feedback
+  const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
+
+  // Monitor drag movement to update hover position
+  useDndMonitor({
+    onDragMove(event: DragMoveEvent) {
+      if (!gridRef.current || !event.active) return;
+
+      // Get the initial activator position and add delta
+      const activatorEvent = event.activatorEvent;
+      if (activatorEvent && 'clientX' in activatorEvent && 'clientY' in activatorEvent) {
+        // Calculate current position from initial + delta
+        const currentX = (activatorEvent as MouseEvent).clientX + (event.delta?.x || 0);
+        const currentY = (activatorEvent as MouseEvent).clientY + (event.delta?.y || 0);
+
+        lastPointerRef.current = { x: currentX, y: currentY };
+
+        const gridRect = gridRef.current.getBoundingClientRect();
+        const scrollTop = gridRef.current.scrollTop;
+
+        const slot = calculateSlotFromPosition(
+          currentX,
+          currentY,
+          gridRect,
+          scrollTop
+        );
+        onHoverChange(slot);
+      }
+    },
+    onDragEnd() {
+      lastPointerRef.current = null;
+      onHoverChange(null);
+    },
+    onDragCancel() {
+      lastPointerRef.current = null;
+      onHoverChange(null);
+    },
+  });
+
+  return (
+    <div ref={setNodeRef} className="flex-1 flex h-full">
+      {children}
+    </div>
+  );
+}
+
+/**
+ * Drag overlay event - lightweight clone rendered during drag
+ * Memoized to prevent unnecessary re-renders during drag
+ */
+const DragOverlayEvent = React.memo(function DragOverlayEvent({ event }: { event: GoogleCalendarEvent }) {
+  const colors = getEventColorClasses(event);
+  const startDateStr = event.start.dateTime || event.start.date;
+  const endDateStr = event.end.dateTime || event.end.date;
+
+  let timeDisplay = 'All day';
+  if (startDateStr && endDateStr) {
+    const startDate = new Date(startDateStr);
+    const endDate = new Date(endDateStr);
+    if (!isNaN(startDate.getTime()) && !isNaN(endDate.getTime())) {
+      timeDisplay = `${startDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })} - ${endDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })}`;
+    }
+  }
+
+  return (
+    <div
+      className={`${colors.bg} ${colors.border} border rounded-lg p-1.5 overflow-hidden shadow-xl ring-2 ring-brand-orange/50 min-w-[100px]`}
+      style={{ cursor: 'grabbing' }}
+    >
+      <div className={`text-[10px] font-bold ${colors.text} truncate`}>
+        {event.summary || 'Untitled Event'}
+      </div>
+      <div className="text-[9px] text-zinc-400 truncate">
+        {timeDisplay}
+      </div>
+      {event.location && (
+        <div className="text-[9px] text-zinc-500 truncate mt-0.5">
+          {event.location}
+        </div>
+      )}
+    </div>
+  );
+});
+
+/**
+ * Renders events for a single day with overlap handling and drag support
+ * Memoized to prevent re-renders when parent updates but events haven't changed
+ */
+const DayEventsWithLayout = React.memo(function DayEventsWithLayout({
+  events,
+  onEventClick,
+  isDraggingEnabled = true,
+  justDroppedEventId,
+}: {
+  events: GoogleCalendarEvent[];
+  onEventClick?: (event: GoogleCalendarEvent) => void;
+  isDraggingEnabled?: boolean;
+  justDroppedEventId?: string | null;
+}) {
+  const layout = useEventLayout(events);
+
+  return (
+    <>
+      {layout.map((slot) => {
+        const colors = getEventColorClasses(slot.event);
+        const timeDisplay = slot.isAllDay
+          ? 'All day'
+          : `${slot.startTime} - ${slot.endTime}`;
+
+        // Add small padding between overlapping events
+        const padding = slot.totalColumns > 1 ? 2 : 0;
+
+        // Positioning styles
+        const positionStyle: React.CSSProperties = {
+          position: 'absolute',
+          top: slot.top,
+          height: slot.height,
+          minHeight: '30px',
+          left: `calc(${slot.left}% + 4px + ${padding}px)`,
+          width: `calc(${slot.width}% - 8px - ${padding * 2}px)`,
+        };
+
+        const isJustDropped = justDroppedEventId === slot.event.id;
+        const eventClassName = `${colors.bg} ${colors.border} border rounded-lg p-1.5 overflow-hidden hover:brightness-110 hover:ring-2 hover:ring-white/30 transition-all group ${isJustDropped ? 'drop-success' : ''}`;
+
+        const eventInner = (
+          <>
+            <div className={`text-[10px] font-bold ${colors.text} truncate`}>
+              {slot.event.summary || 'Untitled Event'}
+            </div>
+            {slot.height >= 40 && (
+              <div className="text-[9px] text-zinc-400 truncate">
+                {timeDisplay}
+              </div>
+            )}
+            {slot.height >= 55 && slot.event.location && (
+              <div className="text-[9px] text-zinc-500 truncate mt-0.5">
+                {slot.event.location}
+              </div>
+            )}
+          </>
+        );
+
+        // Use DraggableEvent directly with positioning for draggable events
+        if (isDraggingEnabled && !slot.isAllDay) {
+          return (
+            <DraggableEvent
+              key={slot.event.id}
+              event={slot.event}
+              style={positionStyle}
+              className={eventClassName}
+              title={`${slot.event.summary || 'Untitled Event'}\n${timeDisplay}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onEventClick?.(slot.event);
+              }}
+            >
+              {eventInner}
+            </DraggableEvent>
+          );
+        }
+
+        // Non-draggable events (all-day events)
+        return (
+          <div
+            key={slot.event.id}
+            className={`absolute ${eventClassName} cursor-pointer`}
+            style={positionStyle}
+            title={`${slot.event.summary || 'Untitled Event'}\n${timeDisplay}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onEventClick?.(slot.event);
+            }}
+          >
+            {eventInner}
+          </div>
+        );
+      })}
+    </>
+  );
+});
 
 /**
  * Google Calendar-style week view
@@ -135,8 +428,110 @@ export function CalendarView({
   isSyncing = false,
   onRefresh,
   isAuthenticated = false,
+  onEventClick,
+  onEventDrop,
+  showToast,
+  justDroppedEventId,
 }: CalendarViewProps) {
   const weekDays = useMemo(() => getWeekDays(currentDate), [currentDate]);
+
+  // Ref for the scrollable grid container (needed for drop position calculation)
+  const gridRef = useRef<HTMLDivElement>(null);
+
+  // Track active drag event for DragOverlay
+  const [activeEvent, setActiveEvent] = useState<GoogleCalendarEvent | null>(null);
+
+  // Track hover slot during drag for visual feedback
+  const [hoverSlot, setHoverSlot] = useState<HoverSlotInfo | null>(null);
+
+  // Configure drag sensors with activation constraints
+  const sensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: {
+        distance: 8, // Require 8px movement before starting drag
+      },
+    })
+  );
+
+  // Handle drag start - track active event for overlay
+  const handleDragStart = useCallback((event: DragStartEvent) => {
+    const draggedEvent = event.active.data.current?.event as GoogleCalendarEvent;
+    setActiveEvent(draggedEvent || null);
+  }, []);
+
+  // Handle drag end - calculate slot from final pointer position
+  const handleDragEnd = useCallback(
+    (event: DragEndEvent) => {
+      setActiveEvent(null);
+      setHoverSlot(null);
+
+      const { active, over } = event;
+      if (!over || !onEventDrop || !gridRef.current) return;
+
+      const draggedEvent = active.data.current?.event as GoogleCalendarEvent;
+      if (!draggedEvent) return;
+
+      // Calculate drop slot from final pointer position (activator + delta)
+      const activatorEvent = event.activatorEvent;
+      if (!activatorEvent || !('clientX' in activatorEvent) || !('clientY' in activatorEvent)) return;
+
+      const currentX = (activatorEvent as MouseEvent).clientX + (event.delta?.x || 0);
+      const currentY = (activatorEvent as MouseEvent).clientY + (event.delta?.y || 0);
+
+      const gridRect = gridRef.current.getBoundingClientRect();
+      const scrollTop = gridRef.current.scrollTop;
+      const slotInfo = calculateSlotFromPosition(
+        currentX,
+        currentY,
+        gridRect,
+        scrollTop
+      );
+
+      if (!slotInfo) return;
+
+      // Calculate new date from week days
+      const targetDate = weekDays[slotInfo.dayIndex];
+      if (!targetDate) return;
+
+      // Calculate new time
+      const newStartHour = slotInfo.hour + slotInfo.quarter * 0.25;
+
+      // Get original event duration
+      const originalStart = new Date(draggedEvent.start.dateTime || draggedEvent.start.date || '');
+      const originalEnd = new Date(draggedEvent.end.dateTime || draggedEvent.end.date || '');
+      const durationMs = originalEnd.getTime() - originalStart.getTime();
+      const durationHours = durationMs / (1000 * 60 * 60);
+
+      // Calculate new end time
+      const newEndHour = newStartHour + durationHours;
+
+      // Validate: end time cannot exceed midnight (24:00)
+      if (newEndHour > 24) {
+        showToast?.('error', 'Cannot move event here — end time would exceed midnight');
+        return;
+      }
+
+      // Format times as HH:MM
+      const formatTime = (hour: number) => {
+        const h = Math.floor(hour);
+        const m = Math.round((hour - h) * 60);
+        return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+      };
+
+      const newDate = targetDate.toISOString().split('T')[0];
+      const newStartTime = formatTime(newStartHour);
+      const newEndTime = formatTime(newEndHour);
+
+      // Animation is now triggered by parent (Scheduler) after API success
+      onEventDrop({
+        event: draggedEvent,
+        newDate,
+        newStartTime,
+        newEndTime,
+      });
+    },
+    [weekDays, onEventDrop, showToast]
+  );
 
   // Group events by day
   const eventsByDay = useMemo(() => {
@@ -146,7 +541,9 @@ export function CalendarView({
     });
 
     events.forEach((event) => {
-      const eventDate = new Date(event.start.dateTime);
+      const eventDate = getEventDate(event);
+      if (!eventDate) return;
+
       const dayIndex = weekDays.findIndex(
         (d) =>
           d.getDate() === eventDate.getDate() &&
@@ -178,38 +575,44 @@ export function CalendarView({
   };
 
   return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={pointerWithin}
+      onDragStart={handleDragStart}
+      onDragEnd={handleDragEnd}
+    >
     <div className="flex flex-col h-full">
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 bg-white/5">
+      <div className="flex items-center justify-between px-4 py-3 border-b dark:border-white/10 border-slate-300 dark:bg-white/5 bg-slate-50">
         <div className="flex items-center gap-3">
           <button
             onClick={goToToday}
-            className="px-4 py-1.5 text-sm font-medium text-white bg-white/10 hover:bg-white/15 rounded-lg border border-white/10 transition-colors"
+            className="px-4 py-1.5 text-sm font-medium dark:text-white text-slate-700 dark:bg-white/10 bg-slate-200 dark:hover:bg-white/15 hover:bg-slate-300 rounded-lg border dark:border-white/10 border-slate-300 transition-colors"
           >
             Today
           </button>
           <div className="flex items-center">
             <button
               onClick={goToPreviousWeek}
-              className="p-1.5 text-zinc-400 hover:text-white hover:bg-white/10 rounded-lg transition-colors"
+              className="p-1.5 dark:text-zinc-400 text-slate-500 dark:hover:text-white hover:text-slate-900 dark:hover:bg-white/10 hover:bg-slate-200 rounded-lg transition-colors"
             >
               <ChevronLeft size={20} />
             </button>
             <button
               onClick={goToNextWeek}
-              className="p-1.5 text-zinc-400 hover:text-white hover:bg-white/10 rounded-lg transition-colors"
+              className="p-1.5 dark:text-zinc-400 text-slate-500 dark:hover:text-white hover:text-slate-900 dark:hover:bg-white/10 hover:bg-slate-200 rounded-lg transition-colors"
             >
               <ChevronRight size={20} />
             </button>
           </div>
-          <h2 className="text-lg font-semibold text-white">{formatWeekRange(weekDays)}</h2>
+          <h2 className="text-lg font-semibold dark:text-white text-slate-900">{formatWeekRange(weekDays)}</h2>
         </div>
 
         {onRefresh && (
           <button
             onClick={onRefresh}
             disabled={isSyncing || !isAuthenticated}
-            className="p-2 text-zinc-400 hover:text-white hover:bg-white/10 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="p-2 dark:text-zinc-400 text-slate-500 dark:hover:text-white hover:text-slate-900 dark:hover:bg-white/10 hover:bg-slate-200 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             title={isAuthenticated ? 'Refresh events' : 'Connect calendar to sync'}
           >
             <RefreshCw size={18} className={isSyncing ? 'animate-spin' : ''} />
@@ -218,111 +621,112 @@ export function CalendarView({
       </div>
 
       {/* Calendar Grid */}
-      <div className="flex-1 flex overflow-hidden">
-        {/* Time column */}
-        <div className="w-16 shrink-0 border-r border-white/10 bg-white/[0.02]">
-          <div className="h-12 border-b border-white/10" /> {/* Header spacer */}
-          <div className="relative">
-            {HOURS.map((hour) => (
-              <div
-                key={hour}
-                className="h-[60px] border-b border-white/5 pr-2 flex items-start justify-end"
-              >
-                <span className="text-[10px] text-zinc-500 -mt-2">
-                  {hour === 0 ? '12 AM' : hour < 12 ? `${hour} AM` : hour === 12 ? '12 PM' : `${hour - 12} PM`}
-                </span>
-              </div>
-            ))}
+      <div className="flex-1 flex flex-col overflow-hidden min-h-0">
+        {/* Fixed Header Row */}
+        <div className="flex shrink-0 border-b dark:border-white/10 border-slate-300">
+          {/* Time column header */}
+          <div className="w-16 shrink-0 h-14 border-r dark:border-white/10 border-slate-300 dark:bg-white/[0.02] bg-slate-50" />
+          {/* Day headers */}
+          <div className="flex-1 flex">
+            {weekDays.map((day, dayIndex) => {
+              const { day: dayName, date, isToday } = formatDayHeader(day);
+              return (
+                <div
+                  key={dayIndex}
+                  className={`flex-1 min-w-[120px] h-14 flex flex-col items-center justify-center border-r dark:border-white/5 border-slate-200 last:border-r-0 ${
+                    isToday ? 'bg-brand-orange/10' : 'dark:bg-white/[0.02] bg-slate-50'
+                  }`}
+                >
+                  <span className={`text-xs ${isToday ? 'text-brand-orange' : 'dark:text-zinc-500 text-slate-500'}`}>
+                    {dayName}
+                  </span>
+                  <div className="w-7 h-7 flex items-center justify-center">
+                    <span
+                      className={`text-sm font-bold w-7 h-7 flex items-center justify-center ${
+                        isToday
+                          ? 'rounded-full bg-brand-orange text-white'
+                          : 'dark:text-white text-slate-900'
+                      }`}
+                    >
+                      {date}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
 
-        {/* Days columns */}
-        <div className="flex-1 flex overflow-x-auto">
-          {weekDays.map((day, dayIndex) => {
-            const { day: dayName, date, isToday } = formatDayHeader(day);
-            const dayEvents = eventsByDay[dayIndex] || [];
-
-            return (
-              <div
-                key={dayIndex}
-                className={`flex-1 min-w-[120px] flex flex-col border-r border-white/5 last:border-r-0 ${
-                  isToday ? 'bg-brand-orange/5' : ''
-                }`}
-              >
-                {/* Day header */}
+        {/* Scrollable Content Area - Time column and day columns scroll together */}
+        {/* h-0 + flex-1 forces flex child to scroll instead of expanding to content size */}
+        <div ref={gridRef} className="h-0 flex-1 overflow-y-auto overflow-x-hidden custom-scrollbar">
+          {/* Fixed height content wrapper - 24 hours × 60px = 1440px */}
+          <div className="flex h-[1440px]">
+            {/* Time column */}
+            <div className="w-16 shrink-0 border-r dark:border-white/10 border-slate-300 dark:bg-white/[0.02] bg-slate-50 h-full">
+              {HOURS.map((hour) => (
                 <div
-                  className={`h-12 border-b border-white/10 flex flex-col items-center justify-center ${
-                    isToday ? 'bg-brand-orange/10' : 'bg-white/[0.02]'
-                  }`}
+                  key={hour}
+                  className="h-[60px] border-b dark:border-white/5 border-slate-200 pr-2 flex items-start justify-end"
                 >
-                  <span className={`text-xs ${isToday ? 'text-brand-orange' : 'text-zinc-500'}`}>
-                    {dayName}
-                  </span>
-                  <span
-                    className={`text-sm font-bold ${
-                      isToday
-                        ? 'w-7 h-7 rounded-full bg-brand-orange text-white flex items-center justify-center'
-                        : 'text-white'
-                    }`}
-                  >
-                    {date}
+                  <span className="text-[10px] dark:text-zinc-500 text-slate-500 -mt-2">
+                    {hour === 0 ? '12 AM' : hour < 12 ? `${hour} AM` : hour === 12 ? '12 PM' : `${hour - 12} PM`}
                   </span>
                 </div>
+              ))}
+            </div>
 
-                {/* Time slots with events */}
-                <div className="relative flex-1">
-                  {/* Hour grid lines */}
+            {/* Days columns - single GridDropZone instead of 448 individual droppables */}
+            <GridDropZone onHoverChange={setHoverSlot} gridRef={gridRef}>
+              {weekDays.map((day, dayIndex) => {
+                const { isToday } = formatDayHeader(day);
+                const dayEvents = eventsByDay[dayIndex] || [];
+
+                return (
+                  <div
+                    key={dayIndex}
+                    className={`flex-1 min-w-[120px] h-full border-r dark:border-white/5 border-slate-200 last:border-r-0 relative ${
+                      isToday ? 'bg-brand-orange/5' : ''
+                    }`}
+                  >
+                  {/* Hour grid lines (visual only) */}
                   {HOURS.map((hour) => (
-                    <div key={hour} className="h-[60px] border-b border-white/5" />
+                    <div key={hour} className="h-[60px] border-b dark:border-white/5 border-slate-200 relative">
+                      {/* Hover indicator for drop target */}
+                      {hoverSlot && hoverSlot.dayIndex === dayIndex && hoverSlot.hour === hour && (
+                        <div
+                          className="absolute left-0 right-0 bg-brand-orange/20 border border-brand-orange/40 rounded pointer-events-none z-10"
+                          style={{
+                            top: hoverSlot.quarter * 15,
+                            height: 15,
+                          }}
+                        />
+                      )}
+                    </div>
                   ))}
 
-                  {/* Events */}
-                  {dayEvents.map((event) => {
-                    const position = getEventPosition(event, dayIndex);
-                    const colors = getEventColor(event);
-
-                    return (
-                      <div
-                        key={event.id}
-                        className={`absolute left-1 right-1 ${colors.bg} ${colors.border} border rounded-lg p-1.5 overflow-hidden cursor-pointer hover:brightness-110 transition-all group`}
-                        style={{
-                          top: position.top,
-                          height: position.height,
-                          minHeight: '30px',
-                        }}
-                        title={`${event.summary}\n${position.startTime} - ${position.endTime}`}
-                      >
-                        <div className={`text-[10px] font-bold ${colors.text} truncate`}>
-                          {event.summary}
-                        </div>
-                        {position.height >= 40 && (
-                          <div className="text-[9px] text-zinc-400 truncate">
-                            {position.startTime} - {position.endTime}
-                          </div>
-                        )}
-                        {position.height >= 55 && event.location && (
-                          <div className="text-[9px] text-zinc-500 truncate mt-0.5">
-                            {event.location}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
+                  {/* Events with overlap handling */}
+                  <DayEventsWithLayout
+                    events={dayEvents}
+                    onEventClick={onEventClick}
+                    justDroppedEventId={justDroppedEventId}
+                  />
 
                   {/* Current time indicator */}
                   {isToday && <CurrentTimeIndicator />}
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+            </GridDropZone>
+          </div>
         </div>
       </div>
 
       {/* Empty state when not authenticated */}
       {!isAuthenticated && (
-        <div className="absolute inset-0 flex items-center justify-center bg-black/50 backdrop-blur-sm rounded-2xl">
+        <div className="absolute inset-0 flex items-center justify-center dark:bg-black/50 bg-slate-500/50 backdrop-blur-sm rounded-2xl">
           <div className="text-center p-6">
-            <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-white/5 border border-white/10 flex items-center justify-center">
+            <div className="w-16 h-16 mx-auto mb-4 rounded-full dark:bg-white/5 bg-white border dark:border-white/10 border-slate-200 flex items-center justify-center">
               <svg viewBox="0 0 24 24" width="32" height="32" className="text-zinc-400">
                 <path
                   d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
@@ -342,14 +746,22 @@ export function CalendarView({
                 />
               </svg>
             </div>
-            <h3 className="text-white font-bold text-lg mb-2">Connect Google Calendar</h3>
-            <p className="text-zinc-400 text-sm max-w-xs">
+            <h3 className="dark:text-white text-slate-900 font-bold text-lg mb-2">Connect Google Calendar</h3>
+            <p className="dark:text-zinc-400 text-slate-600 text-sm max-w-xs">
               Sign in with Google to view and sync your calendar events here.
             </p>
           </div>
         </div>
       )}
     </div>
+
+    {/* DragOverlay renders a clone of the dragged event above everything */}
+    <DragOverlay dropAnimation={null} modifiers={[snapCenterToCursor]}>
+      {activeEvent && (
+        <DragOverlayEvent event={activeEvent} />
+      )}
+    </DragOverlay>
+    </DndContext>
   );
 }
 
@@ -361,10 +773,8 @@ function CurrentTimeIndicator() {
   const hours = now.getHours();
   const minutes = now.getMinutes();
 
-  // Only show if within visible hours (6am - 10pm)
-  if (hours < 6 || hours >= 22) return null;
-
-  const topPosition = (hours - 6) * 60 + minutes;
+  // Calculate position from midnight
+  const topPosition = hours * 60 + minutes;
 
   return (
     <div

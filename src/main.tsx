@@ -1,7 +1,10 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import { ThemeProvider } from '@/contexts/ThemeContext';
 import { GoogleAuthProvider } from '@/contexts/GoogleAuthContext';
+import { ProjectsProvider } from '@/contexts/ProjectsContext';
+import { ToastProvider } from '@/contexts/ToastContext';
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
@@ -11,8 +14,14 @@ if (!rootElement) {
 const root = ReactDOM.createRoot(rootElement);
 root.render(
   <React.StrictMode>
-    <GoogleAuthProvider>
-      <App />
-    </GoogleAuthProvider>
+    <ThemeProvider>
+      <ToastProvider>
+        <GoogleAuthProvider>
+          <ProjectsProvider>
+            <App />
+          </ProjectsProvider>
+        </GoogleAuthProvider>
+      </ToastProvider>
+    </ThemeProvider>
   </React.StrictMode>
 );

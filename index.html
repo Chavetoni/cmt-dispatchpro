@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,6 +7,7 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
       tailwind.config = {
+        darkMode: 'class',
         theme: {
           extend: {
             fontFamily: {
@@ -17,14 +18,22 @@
                 orange: '#FF6129', // Main brand color
                 red: '#FC3B00',    // Darker accent
                 light: '#FF7145',  // Lighter accent
-                dark: '#000000',   // Background
-                card: '#121212',   // Card background
-                border: '#27272A', // Border color
+                dark: '#000000',   // Background (dark mode)
+                card: '#121212',   // Card background (dark mode)
+                border: '#27272A', // Border color (dark mode)
                 glass: 'rgba(255, 255, 255, 0.05)',
+              },
+              // Light mode colors
+              light: {
+                bg: '#F8FAFC',        // Main background
+                card: '#FFFFFF',      // Card background
+                border: '#E2E8F0',    // Border color
+                glass: 'rgba(0, 0, 0, 0.02)',
               }
             },
             backgroundImage: {
                'glow-gradient': 'radial-gradient(circle at 0% 0%, rgba(255, 97, 41, 0.15) 0%, rgba(0, 0, 0, 0) 50%)',
+               'glow-gradient-light': 'radial-gradient(circle at 0% 0%, rgba(255, 97, 41, 0.08) 0%, rgba(255, 255, 255, 0) 50%)',
             }
           }
         }
@@ -33,35 +42,78 @@
     <style>
       body {
         font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+        transition: background-color 0.2s ease, color 0.2s ease;
+      }
+
+      /* Dark mode base styles */
+      .dark body {
         background-color: #000000;
         color: #ffffff;
       }
-      /* Custom scrollbar for dark mode */
-      ::-webkit-scrollbar {
+
+      /* Light mode base styles */
+      .light body {
+        background-color: #F8FAFC;
+        color: #0F172A;
+      }
+
+      /* Custom scrollbar - Dark mode */
+      .dark ::-webkit-scrollbar {
         width: 6px;
         height: 6px;
       }
-      ::-webkit-scrollbar-track {
-        background: transparent; 
+      .dark ::-webkit-scrollbar-track {
+        background: transparent;
       }
-      ::-webkit-scrollbar-thumb {
-        background: #333; 
+      .dark ::-webkit-scrollbar-thumb {
+        background: #333;
         border-radius: 10px;
       }
-      ::-webkit-scrollbar-thumb:hover {
-        background: #555; 
+      .dark ::-webkit-scrollbar-thumb:hover {
+        background: #555;
       }
-      
-      .glass-card {
+
+      /* Custom scrollbar - Light mode */
+      .light ::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+      }
+      .light ::-webkit-scrollbar-track {
+        background: transparent;
+      }
+      .light ::-webkit-scrollbar-thumb {
+        background: #CBD5E1;
+        border-radius: 10px;
+      }
+      .light ::-webkit-scrollbar-thumb:hover {
+        background: #94A3B8;
+      }
+
+      /* Glass card - Dark mode */
+      .dark .glass-card {
         background: rgba(20, 20, 20, 0.7);
         backdrop-filter: blur(10px);
         -webkit-backdrop-filter: blur(10px);
         border: 1px solid rgba(255, 255, 255, 0.08);
       }
-      
-      .glass-card-hover:hover {
+
+      .dark .glass-card-hover:hover {
         border-color: rgba(255, 97, 41, 0.3);
         background: rgba(30, 30, 30, 0.8);
+      }
+
+      /* Glass card - Light mode */
+      .light .glass-card {
+        background: rgba(255, 255, 255, 0.8);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        border: 1px solid rgba(0, 0, 0, 0.08);
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+      }
+
+      .light .glass-card-hover:hover {
+        border-color: rgba(255, 97, 41, 0.4);
+        background: rgba(255, 255, 255, 0.95);
       }
 
       .btn-primary {
@@ -72,6 +124,53 @@
       .btn-primary:hover {
         box-shadow: 0 0 15px rgba(255, 97, 41, 0.4);
         transform: translateY(-1px);
+      }
+
+      /* Micro-interaction: Card drop success animation */
+      @keyframes dropPulse {
+        0% { transform: scale(1); }
+        50% { transform: scale(1.03); box-shadow: 0 0 20px rgba(255, 97, 41, 0.3); }
+        100% { transform: scale(1); }
+      }
+      .drop-success {
+        animation: dropPulse 0.3s ease-out;
+      }
+
+      /* Micro-interaction: Auto-transition animation (green glow for scheduled start) */
+      @keyframes autoTransitionPulse {
+        0% {
+          transform: scale(1);
+          box-shadow: 0 0 0 rgba(34, 197, 94, 0);
+        }
+        50% {
+          transform: scale(1.02);
+          box-shadow: 0 0 20px rgba(34, 197, 94, 0.4);
+          border-color: rgba(34, 197, 94, 0.5);
+        }
+        100% {
+          transform: scale(1);
+          box-shadow: 0 0 0 rgba(34, 197, 94, 0);
+        }
+      }
+      .auto-transition-success {
+        animation: autoTransitionPulse 0.5s ease-out;
+      }
+
+      /* Micro-interaction: Button checkmark success animation */
+      @keyframes checkPop {
+        0% { transform: scale(0); opacity: 0; }
+        50% { transform: scale(1.2); }
+        100% { transform: scale(1); opacity: 1; }
+      }
+      .check-animate {
+        animation: checkPop 0.3s ease-out forwards;
+      }
+
+      /* Theme transition for smooth switching */
+      * {
+        transition-property: background-color, border-color;
+        transition-duration: 0.15s;
+        transition-timing-function: ease;
       }
     </style>
   <script type="importmap">

@@ -6,7 +6,10 @@
  */
 
 import type { Job, SchedulerEvent } from '@/types';
+import type { KanbanCard } from '@/contexts/ProjectsContext';
 import type { GoogleCalendarEvent, GoogleCalendarEventInput } from './types';
+import { getTechnicianAvatar, type TechnicianRef } from '@/data/technicians';
+import { formatDateTimeWithOffset } from '@/utils/dateTime';
 
 /**
  * Default timezone for calendar events
@@ -48,15 +51,178 @@ const COLOR_ID_TO_HEX: Record<string, string> = {
 };
 
 /**
+ * Default color for project events (Tangerine/brand orange)
+ */
+const DEFAULT_PROJECT_COLOR = '6';
+
+/**
+ * Convert a KanbanCard (Project) to a Google Calendar event input
+ *
+ * @param project - The KanbanCard project object
+ * @param timezone - Optional timezone (defaults to America/New_York)
+ * @returns Google Calendar event input ready for API, or null if missing schedule info
+ */
+export function projectToGoogleEvent(
+  project: KanbanCard
+): GoogleCalendarEventInput | null {
+  // Require scheduling info to create calendar event
+  if (!project.scheduledDate || !project.startTime || !project.endTime) {
+    return null;
+  }
+
+  // Build RFC3339 datetime strings with embedded timezone offset
+  const startDateTime = formatDateTimeWithOffset(project.scheduledDate, project.startTime);
+  const endDateTime = formatDateTimeWithOffset(project.scheduledDate, project.endTime);
+
+  // Build description with project details
+  const descriptionParts = [
+    `Client: ${project.client}`,
+    project.location ? `Location: ${project.location}` : '',
+  ].filter(Boolean);
+
+  // Add technician names if available
+  const techNames = project.technicians.map((t) => t.name).join(', ');
+  if (techNames) {
+    descriptionParts.push(`Technicians: ${techNames}`);
+  }
+
+  // Add description if present
+  if (project.description) {
+    descriptionParts.push('', project.description);
+  }
+
+  return {
+    summary: project.title,
+    description: descriptionParts.join('\n'),
+    location: project.location || undefined,
+    start: {
+      dateTime: startDateTime,
+    },
+    end: {
+      dateTime: endDateTime,
+    },
+    extendedProperties: {
+      private: {
+        projectId: project.id,
+        client: project.client,
+        status: 'pending',
+        techName: project.technicians.map((t) => t.name).join(', '), // Supports multiple technicians
+      },
+    },
+    colorId: DEFAULT_PROJECT_COLOR,
+  };
+}
+
+/**
+ * Check if a Google Calendar event is a project (vs a job)
+ *
+ * @param event - The Google Calendar event
+ * @returns True if the event has a projectId in extended properties
+ */
+export function isProjectEvent(event: GoogleCalendarEvent): boolean {
+  return !!event.extendedProperties?.private?.projectId;
+}
+
+/**
+ * Helper to parse client from event description (format: "Client: XYZ\n...")
+ */
+function parseClientFromDescription(description?: string): string | null {
+  if (!description) return null;
+  const match = description.match(/^Client:\s*(.+)$/m);
+  return match ? match[1].trim() : null;
+}
+
+/**
+ * Convert a Google Calendar event to a KanbanCard (Project)
+ *
+ * This is the reverse of projectToGoogleEvent() - used to hydrate
+ * the Projects board from persisted Google Calendar events.
+ *
+ * @param event - The Google Calendar event
+ * @returns KanbanCard if event has project metadata, null otherwise
+ */
+export function googleEventToProject(event: GoogleCalendarEvent): KanbanCard | null {
+  const props = event.extendedProperties?.private;
+
+  // Only process events created by our app (must have projectId)
+  if (!props?.projectId) {
+    return null;
+  }
+
+  // Parse start/end times
+  const startDateTime = event.start?.dateTime || event.start?.date;
+  const endDateTime = event.end?.dateTime || event.end?.date;
+
+  if (!startDateTime) {
+    return null;
+  }
+
+  const startDate = new Date(startDateTime);
+  const endDate = endDateTime ? new Date(endDateTime) : startDate;
+
+  // Extract date parts
+  const scheduledDate = startDate.toISOString().split('T')[0];
+  const startTime = event.start?.dateTime
+    ? `${String(startDate.getHours()).padStart(2, '0')}:${String(startDate.getMinutes()).padStart(2, '0')}`
+    : undefined;
+  const endTime = event.end?.dateTime
+    ? `${String(endDate.getHours()).padStart(2, '0')}:${String(endDate.getMinutes()).padStart(2, '0')}`
+    : undefined;
+
+  // Format display date
+  const displayDate = startDate.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+
+  // Build technicians array from techName (supports comma-separated for multi-select)
+  const technicians: TechnicianRef[] = [];
+  if (props.techName) {
+    const techNames = props.techName.split(',').map((n: string) => n.trim()).filter(Boolean);
+    for (const name of techNames) {
+      technicians.push({
+        name,
+        avatar: getTechnicianAvatar(name),
+      });
+    }
+  }
+
+  // Parse client from extended properties or description
+  const client = props.client || parseClientFromDescription(event.description) || 'Unknown Client';
+
+  // Check if event is marked as completed
+  const isCompleted = props.status === 'completed';
+
+  return {
+    id: props.projectId,
+    title: event.summary || 'Untitled Project',
+    date: displayDate,
+    assigneeAvatar: technicians[0]?.avatar || getTechnicianAvatar('U'),
+    colorTheme: 'orange', // Default to brand color theme
+    client,
+    description: event.description || '',
+    technicians,
+    location: event.location,
+    progress: isCompleted ? 100 : 0, // Completed events have 100% progress
+    scheduledDate,
+    startTime,
+    endTime,
+    googleEventId: event.id,
+    syncStatus: 'synced',
+  };
+}
+
+/**
  * Convert a Job to a Google Calendar event input
  *
  * @param job - The internal Job object
- * @param techId - Optional technician ID to store in extended properties
+ * @param techName - Optional technician name to store in extended properties
  * @returns Google Calendar event input ready for API
  */
 export function jobToGoogleEvent(
   job: Job,
-  techId?: string
+  techName?: string
 ): GoogleCalendarEventInput {
   // Parse date and time, with fallbacks
   let startDateTime: string;
@@ -107,7 +273,7 @@ export function jobToGoogleEvent(
     extendedProperties: {
       private: {
         jobId: job.id,
-        techId: techId || '',
+        techName: techName || '',
         jobType: job.type,
         status: job.status,
       },
@@ -160,13 +326,13 @@ export function googleEventToJob(event: GoogleCalendarEvent): Job {
  * Convert a Google Calendar event to a SchedulerEvent for Gantt display
  *
  * @param event - The Google Calendar event
- * @param techId - The technician ID this event is assigned to
+ * @param techName - The technician name this event is assigned to
  * @param date - The date to display this event on (for multi-day views)
  * @returns Internal SchedulerEvent object
  */
 export function googleEventToSchedulerEvent(
   event: GoogleCalendarEvent,
-  techId: string,
+  techName: string,
   date?: string
 ): SchedulerEvent {
   const startDate = new Date(event.start.dateTime);
@@ -186,7 +352,7 @@ export function googleEventToSchedulerEvent(
 
   return {
     id: event.id,
-    techId: techId,
+    techName: techName,
     title: event.summary,
     startHour: startHour,
     durationHours: durationHours,
@@ -196,35 +362,3 @@ export function googleEventToSchedulerEvent(
   };
 }
 
-/**
- * Get the hex color for a job type
- *
- * @param jobType - The job type string
- * @returns Hex color string
- */
-export function getColorForJobType(jobType: string): string {
-  const colorId = JOB_TYPE_COLORS[jobType] || JOB_TYPE_COLORS['General'];
-  return COLOR_ID_TO_HEX[colorId] || '#616161';
-}
-
-/**
- * Check if a Google Calendar event was created by our app
- *
- * @param event - The Google Calendar event
- * @returns True if the event has our custom extended properties
- */
-export function isAppCreatedEvent(event: GoogleCalendarEvent): boolean {
-  return !!event.extendedProperties?.private?.jobId;
-}
-
-/**
- * Extract technician ID from a Google Calendar event
- *
- * @param event - The Google Calendar event
- * @returns The technician ID or undefined
- */
-export function getTechIdFromEvent(
-  event: GoogleCalendarEvent
-): string | undefined {
-  return event.extendedProperties?.private?.techId || undefined;
-}
