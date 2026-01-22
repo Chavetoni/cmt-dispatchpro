@@ -9,6 +9,8 @@ import Scheduler from '@/components/pages/Scheduler';
 import { CommandPaletteProvider } from '@/contexts/CommandPaletteContext';
 import { CommandPalette } from '@/components/CommandPalette';
 import { useProjectHydration, useProjectCalendarSync, useProjectStatusReconciliation } from '@/hooks';
+import { usePasswordAuth } from '@/contexts/PasswordAuthContext';
+import { LoginPage } from '@/components/auth/LoginPage';
 
 const Layout = ({ children, currentPage, onNavigate }: { children?: React.ReactNode, currentPage: string, onNavigate: (p: string) => void }) => {
   return (
@@ -35,6 +37,10 @@ const Layout = ({ children, currentPage, onNavigate }: { children?: React.ReactN
 };
 
 function App() {
+  // === ALL HOOKS MUST BE CALLED UNCONDITIONALLY AT THE TOP ===
+  // React requires hooks to be called in the same order on every render
+
+  const { isAuthenticated } = usePasswordAuth();
   const [currentPage, setCurrentPage] = useState('dashboard');
 
   // Hydrate projects from Google Calendar on authentication
@@ -62,6 +68,13 @@ function App() {
       console.error('[App] Auto-transition error:', error);
     },
   });
+
+  // === CONDITIONAL RENDERING AFTER ALL HOOKS ===
+
+  // If not authenticated, show the login page
+  if (!isAuthenticated) {
+    return <LoginPage />;
+  }
 
   const renderPage = () => {
     switch(currentPage) {

@@ -91,15 +91,7 @@ const Dashboard = ({ onNavigate }: DashboardProps) => {
         {/* Today's Schedule - Vertical List with Google Calendar Integration */}
         <div className="lg:col-span-2 glass-card p-6 rounded-2xl">
           <div className="flex justify-between items-center mb-6">
-            <div className="flex items-center gap-3">
-              <h3 className="text-lg font-bold dark:text-white text-slate-900">Today's Schedule</h3>
-              {isAuthenticated && (
-                <div className="flex items-center gap-1.5 px-2 py-1 bg-green-500/10 border border-green-500/20 rounded-lg">
-                  <div className="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse" />
-                  <Calendar size={12} className="text-green-400" />
-                </div>
-              )}
-            </div>
+            <h3 className="text-lg font-bold dark:text-white text-slate-900">Today's Schedule</h3>
             <div className="flex items-center gap-2">
               {isAuthenticated && (
                 <button

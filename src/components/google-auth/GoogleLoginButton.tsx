@@ -6,8 +6,27 @@
  */
 
 import React from 'react';
-import { LogOut, Loader2, Calendar } from 'lucide-react';
+import { LogOut, Loader2 } from 'lucide-react';
 import { useGoogleAuth } from '@/contexts/GoogleAuthContext';
+
+/**
+ * Truncates an email address for compact display
+ * e.g., "verylongemail@company.com" → "verylong...@company.com"
+ */
+function truncateEmail(email: string, maxLength: number = 20): string {
+  if (email.length <= maxLength) return email;
+
+  const [localPart, domain] = email.split('@');
+  if (!domain) return email.slice(0, maxLength - 3) + '...';
+
+  const availableForLocal = maxLength - domain.length - 4; // 4 = '@' + '...'
+  if (availableForLocal < 3) {
+    // Domain is too long, just truncate the whole thing
+    return email.slice(0, maxLength - 3) + '...';
+  }
+
+  return `${localPart.slice(0, availableForLocal)}...@${domain}`;
+}
 
 const GoogleLogo = () => (
   <svg viewBox="0 0 24 24" width="16" height="16" className="shrink-0">
@@ -50,7 +69,7 @@ export function GoogleLoginButton({
   className = '',
   compact = false,
 }: GoogleLoginButtonProps) {
-  const { isAuthenticated, login, logout, isLoading, error, clearError } =
+  const { isAuthenticated, login, logout, isLoading, error, clearError, userEmail } =
     useGoogleAuth();
 
   if (isLoading) {
@@ -66,13 +85,17 @@ export function GoogleLoginButton({
   }
 
   if (isAuthenticated) {
+    const displayEmail = userEmail || 'Connected';
+
     if (compact) {
       return (
         <div className={`flex items-center gap-2 ${className}`}>
-          <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-green-500/10 border border-green-500/20 rounded-lg">
-            <div className="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse" />
-            <Calendar size={14} className="text-green-400" />
-          </div>
+          <span
+            className="text-sm text-zinc-300 max-w-[180px] truncate"
+            title={userEmail || undefined}
+          >
+            {truncateEmail(displayEmail, 24)}
+          </span>
           <button
             onClick={logout}
             className="p-1.5 text-zinc-400 hover:text-white hover:bg-white/5 rounded-lg transition-colors"
@@ -86,12 +109,12 @@ export function GoogleLoginButton({
 
     return (
       <div className={`flex items-center gap-3 ${className}`}>
-        <div className="flex items-center gap-2 px-3 py-2 bg-green-500/10 border border-green-500/20 rounded-lg">
-          <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
-          <span className="text-xs text-green-400 font-medium">
-            Calendar Connected
-          </span>
-        </div>
+        <span
+          className="text-sm text-zinc-300"
+          title={userEmail || undefined}
+        >
+          {displayEmail}
+        </span>
         <button
           onClick={logout}
           className="flex items-center gap-2 px-3 py-2 text-zinc-400 hover:text-white hover:bg-white/5 rounded-lg transition-colors"

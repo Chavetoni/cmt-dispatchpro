@@ -1,5 +1,7 @@
-import React from 'react';
+import React, { useCallback } from 'react';
 import { LayoutDashboard, Users, Briefcase, /* REPORTS_DISABLED: FileText, */ Calendar, LogOut } from 'lucide-react';
+import { usePasswordAuth } from '@/contexts/PasswordAuthContext';
+import { useGoogleAuth } from '@/contexts/GoogleAuthContext';
 
 interface SidebarProps {
   currentPage: string;
@@ -7,6 +9,23 @@ interface SidebarProps {
 }
 
 const Sidebar: React.FC<SidebarProps> = ({ currentPage, onNavigate }) => {
+  const { logout: passwordLogout } = usePasswordAuth();
+  const { logout: googleLogout, isAuthenticated: isGoogleConnected } = useGoogleAuth();
+
+  /**
+   * Unified logout handler
+   * Disconnects Google Calendar first (if connected), then clears password session.
+   * This ensures a complete logout from both auth layers.
+   */
+  const handleLogout = useCallback(() => {
+    // First disconnect Google Calendar if connected
+    if (isGoogleConnected) {
+      googleLogout();
+    }
+    // Then clear password session (this will show the login page)
+    passwordLogout();
+  }, [googleLogout, isGoogleConnected, passwordLogout]);
+
   const menuItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'scheduler', label: 'Scheduler', icon: Calendar },
@@ -54,7 +73,10 @@ const Sidebar: React.FC<SidebarProps> = ({ currentPage, onNavigate }) => {
         {/* Divider */}
         <div className="h-px dark:bg-white/10 bg-slate-200 mx-0 mb-4" />
 
-        <button className="w-full flex items-center gap-3 px-4 py-3 dark:text-zinc-400 text-slate-600 hover:text-red-500 rounded-full dark:hover:bg-white/5 hover:bg-slate-100 transition-colors">
+        <button
+          onClick={handleLogout}
+          className="w-full flex items-center gap-3 px-4 py-3 dark:text-zinc-400 text-slate-600 hover:text-red-500 rounded-full dark:hover:bg-white/5 hover:bg-slate-100 transition-colors"
+        >
           <LogOut size={20} />
           <span className="font-medium text-sm">Log Out</span>
         </button>

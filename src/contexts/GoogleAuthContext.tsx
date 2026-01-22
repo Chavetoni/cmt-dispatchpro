@@ -118,11 +118,29 @@ function GoogleAuthProviderInner({ children }: { children: ReactNode }) {
 
   // Handle successful login
   const handleLoginSuccess = useCallback(
-    (tokenResponse: { access_token: string; expires_in: number }) => {
+    async (tokenResponse: { access_token: string; expires_in: number }) => {
+      // Fetch user info to get email
+      let userEmail: string | null = null;
+      try {
+        const userInfoResponse = await fetch(
+          'https://www.googleapis.com/oauth2/v2/userinfo',
+          {
+            headers: { Authorization: `Bearer ${tokenResponse.access_token}` },
+          }
+        );
+        if (userInfoResponse.ok) {
+          const userInfo = await userInfoResponse.json();
+          userEmail = userInfo.email || null;
+        }
+      } catch {
+        // Silently fail - email is nice to have but not critical
+        console.warn('Failed to fetch user email from Google');
+      }
+
       const newState: GoogleAuthState = {
         accessToken: tokenResponse.access_token,
         isAuthenticated: true,
-        userEmail: null, // Could fetch from userinfo endpoint if needed
+        userEmail,
         expiresAt: Date.now() + tokenResponse.expires_in * 1000,
       };
 
