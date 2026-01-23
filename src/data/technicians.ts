@@ -5,9 +5,12 @@
  * To add/remove technicians: edit this array and redeploy.
  */
 export const TECHNICIANS = [
-  "Marcus Thompson",
-  "Elena Vasquez",
-  "Ryan Patel",
+  "Jose Garza",
+  "Ricardo Ramiro",
+  "Cesar Torre",
+  "Javier Perez",
+  "Ayme Guerrero",
+  "Pedro Martinez",
 ] as const;
 
 export type TechnicianName = (typeof TECHNICIANS)[number];
